@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UHS Street</title>
+<meta name="claude:search" content="UHS Street is a 5-on-5 arcade street football game played in the browser on a painted asphalt lot between brick walls. Players call plays, throw to receivers, juke defenders, dive for tackles and fill a hype meter to go on fire. It is an original top-down sports arcade game with a keyboard-controlled player and a computer opponent.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Barlow+Condensed:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; background: #14110f; }
+  body { display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  canvas {
+    display: block;
+    width: min(100vw, calc(100vh * 16 / 9));
+    height: auto;
+    image-rendering: auto;
+    outline: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="game" width="1024" height="576" tabindex="0"></canvas>
+<script src="roster.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
