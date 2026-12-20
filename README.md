@@ -1,47 +1,30 @@
 # UHS Street
 
-An original 5-on-5 arcade street football game that runs in the browser. Play on a painted asphalt lot between brick walls, call plays, juke defenders and go on fire.
+Plays your own copy of **NFL Street 3 (PSP, USA, ULUS-10135)** in the browser, using the EmulatorJS PPSSPP core (vendored in `emulator/`).
 
-## Play it
+The game file is **not** in this repo. You supply it, and it stays on your computer.
 
-Open `index.html` in a browser. There's no build step and nothing to install.
+## Run it
 
-If you want to use face photos (see below), some browsers block local images when you open the file directly. In that case, serve the folder:
+1. Start the local server. The PSP core needs `SharedArrayBuffer`, which needs special headers, so opening `index.html` directly won't work:
 
-```bash
-python3 -m http.server 8000
-```
+   ```bash
+   python3 serve.py
+   ```
 
-Then open http://localhost:8000.
+2. Open http://localhost:8000 in Chrome or Edge (desktop).
+3. Click **Choose .iso / .cso file** and pick `NFL Street 3 (USA).iso`.
+   Or copy the ISO to `games/nfl-street-3.iso` and it loads automatically. `games/` is git-ignored.
+
+The first load takes a little while (the core is about 15 MB). Saves are kept in the browser's IndexedDB.
 
 ## Controls
 
-| Key | What it does |
-| --- | --- |
-| Arrows / WASD | Move |
-| Shift | Sprint |
-| 1 / 2 / 3 (or J / K / L) | Throw to receiver 1, 2 or 3 |
-| Space | Hike · juke when you have the ball · dive tackle on defense · mash to shed a block |
-| Q | Switch to the defender closest to the ball |
-| X | Go on fire when your hype meter is full |
-| P / Esc | Pause |
-| T (title screen) | Swap which team you control |
-
-## Rules
-
-- 5 on 5, everyone plays both ways. No kicks.
-- 4 downs to gain 20 yards. A touchdown is 7 points; tackling the ball carrier in their own end zone is a safety (2 points).
-- 5:00 running clock (it only runs during plays). If the score is tied when time runs out, the next score wins.
-- Big plays, jukes, broken tackles, sacks and picks fill your **hype** meter. When it's full, press X to go **on fire** for 3 plays: your players get faster, harder to tackle, and tackle harder.
-
-## Put yourself and your friends in
-
-Edit `roster.js`. Each team has a name, colors and 5 players with a name, number, ratings (speed, hands, arm, tackle, power), skin and hair color.
-
-To use real faces, drop square photos into a `photos/` folder and set `photo: "photos/yourname.png"` on that player.
+Open the emulator's **Controls** menu (gamepad icon in the bottom bar) to see or remap keys. A USB or Bluetooth controller works too.
 
 ## Files
 
-- `index.html`: the page
-- `roster.js`: teams and players (edit this one)
-- `game.js`: the game engine, AI, playbook and drawing
+- `index.html`: the launcher page
+- `serve.py`: local server that sends the COOP/COEP headers
+- `emulator/`: EmulatorJS 4.2.3 + PPSSPP core (GPL-3.0, see `emulator/LICENSE`)
+- `games/`: where you can drop your ISO (ignored by git)
