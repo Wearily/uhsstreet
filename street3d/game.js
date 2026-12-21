@@ -7,6 +7,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createFX } from './fx.js';
 import { createUI } from './ui.js';
+import { createAudio } from './audio.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
@@ -54,42 +55,21 @@ cvs.addEventListener('pointerdown', () => { cvs.focus(); unlockAudio(); pressed.
 const hit = (...codes) => { for (const c of codes) if (pressed[c]) { pressed[c] = false; return true; } return false; };
 const k = (...codes) => codes.some(c => keys[c]) ? 1 : 0;
 
-// ---------- audio ----------
-let AC = null;
-function unlockAudio() {
-  if (AC) return;
-  try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { AC = null; }
-}
-function tone(freq, dur, type = 'square', vol = 0.06, slide = 0, delay = 0) {
-  if (!AC) return;
-  const t0 = AC.currentTime + delay;
-  const o = AC.createOscillator(), g = AC.createGain();
+// ---------- audio (synthesized: see audio.js) ----------
+const audio = createAudio();
+const SFX = audio.sfx;
+function unlockAudio() { audio.unlock(); }
+audio.music.start('menu');
+// small UI blips used by a few moves
+function tone(freq, dur, type = 'square', vol = 0.06, slide = 0) {
+  const AC = audio.context; if (!AC || !audio.unlocked || audio.muted) return;
+  const t0 = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
   o.type = type; o.frequency.setValueAtTime(freq, t0);
   if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t0 + dur);
   g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
   o.connect(g).connect(AC.destination); o.start(t0); o.stop(t0 + dur + 0.02);
 }
-function thud(vol = 0.3) {
-  if (!AC) return;
-  const n = AC.sampleRate * 0.18, buf = AC.createBuffer(1, n, AC.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3);
-  const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
-  f.type = 'lowpass'; f.frequency.value = 500; g.gain.value = vol;
-  s.buffer = buf; s.connect(f).connect(g).connect(AC.destination); s.start();
-}
-const SFX = {
-  hike: () => { tone(180, 0.09, 'square', 0.07); tone(140, 0.09, 'square', 0.07, 0, 0.1); },
-  throw: () => tone(700, 0.18, 'triangle', 0.06, -350),
-  catch: () => { tone(660, 0.06, 'square', 0.05); tone(990, 0.08, 'square', 0.05, 0, 0.06); },
-  tackle: () => { thud(0.35); tone(90, 0.15, 'sine', 0.12, -40); },
-  whistle: () => { tone(2300, 0.28, 'sine', 0.04); tone(2350, 0.28, 'sine', 0.03); },
-  juke: () => tone(300, 0.1, 'sawtooth', 0.04, 500),
-  incomplete: () => tone(300, 0.25, 'triangle', 0.05, -200),
-  td: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.18, 'square', 0.06, 0, i * 0.11)),
-  fire: () => [300, 450, 600, 900].forEach((f, i) => tone(f, 0.12, 'sawtooth', 0.05, 200, i * 0.06)),
-  menu: () => tone(520, 0.05, 'square', 0.04),
-  bad: () => [400, 300, 200].forEach((f, i) => tone(f, 0.16, 'square', 0.05, 0, i * 0.12)),
-};
+function thud() { SFX.tackle(0.5); }
 
 // ---------- playbook ----------
 // Route points are [forward yards, sideways yards] from where the player lines up.
@@ -193,7 +173,7 @@ function setupPlay(preview) {
 function activateFire(team) {
   if (G.hype[team] < 100 || G.fire[team] > 0) return;
   G.hype[team] = 0; G.fire[team] = 3;
-  SFX.fire();
+  SFX.fire(); audio.crowd.cheer(2);
   for (const p of G.players) if (p.team === team) fxEvent('fire', p.x, p.y, { power: 0.5 });
   setBanner('ON FIRE!', TEAMS[team].name + ' for 3 plays', TEAMS[team].color);
 }
@@ -251,7 +231,7 @@ function hurdle(p) {
 function stiffArm(p) {
   if (p.stiffCD > 0 || p.stun > 0) return;
   p.stiff = 0.45; p.stiffCD = 1.4;
-  tone(160, 0.12, 'square', 0.06, -60);
+  SFX.stiff();
   const dir = attackDir(p.team);
   let best = null, bd = 1.9;
   for (const o of G.players) {
@@ -339,11 +319,11 @@ function resolveCatch() {
   } else if (intercept) {
     Object.assign(b, { state: 'held', holder: intercept, z: 0.8 });
     intercept.dive = 0; intercept.stun = 0;
-    SFX.catch(); SFX.bad(); addHype(intercept.team, 25); fxEvent('catch', intercept.x, intercept.y);
+    SFX.catch(); SFX.pick(); intercept.team === G.user ? audio.crowd.cheer(2.5) : audio.crowd.groan(); addHype(intercept.team, 25); fxEvent('catch', intercept.x, intercept.y);
     setBanner('PICKED OFF!', intercept.d.name, TEAMS[intercept.team].color);
   } else {
     b.state = 'loose'; b.x = L.x; b.y = L.y; b.z = 0;
-    SFX.incomplete();
+    SFX.incomplete(); audio.crowd.groan();
     endPlay({ kind: 'inc' });
   }
 }
@@ -694,7 +674,8 @@ function updateLive(dt) {
       if (Math.random() < c) {
         h.stun = 9; h.downed = true; o.dive = 0; o.stun = 9; o.downed = true;
         fxEvent('tackle', h.x, h.y, { power: clamp(Math.hypot(h.vx, h.vy) / 7, 0.6, 1.4) });
-        SFX.tackle(); G.shake = 0.35; G.slow = Math.hypot(h.vx, h.vy) > 6 ? 0.7 : 0.35; G.hitAt = { x: h.x, y: h.y };
+        if (Math.hypot(h.vx, h.vy) > 6) { SFX.bigHit(); audio.crowd.cheer(1.2); } else SFX.tackle(Math.hypot(h.vx, h.vy) / 6);
+        G.shake = 0.35; G.slow = Math.hypot(h.vx, h.vy) > 6 ? 0.7 : 0.35; G.hitAt = { x: h.x, y: h.y };
         return endPlay({ kind: 'tackle', team: h.team, x: h.x, who: h, by: o, sack: mode() === 'pocket' || (h.role === 'QB' && h.x < G.los) });
       }
       o.stun = 0.9; o.downed = o.dive > 0; o.tackleCD = 1.4; o.dive = 0;
@@ -715,7 +696,7 @@ function endPlay(r) {
 
   if (r.kind === 'td') {
     G.score[r.team] += TD_POINTS; addHype(r.team, 20);
-    SFX.td(); G.slow = 0.9; fxEvent('td', r.who.x, r.who.y, { colors: [TEAMS[r.team].color, TEAMS[r.team].trim, '#ffd23f'] }); msg = 'TOUCHDOWN!'; sub = r.who.d.name + ' scores for ' + TEAMS[r.team].name; color = TEAMS[r.team].color;
+    SFX.td(); audio.crowd.cheer(4); G.slow = 0.9; fxEvent('td', r.who.x, r.who.y, { colors: [TEAMS[r.team].color, TEAMS[r.team].trim, '#ffd23f'] }); msg = 'TOUCHDOWN!'; sub = r.who.d.name + ' scores for ' + TEAMS[r.team].name; color = TEAMS[r.team].color;
     Object.assign(nx, { offense: 1 - r.team, los: EZ + 12, down: 1, scored: true });
   } else if (r.kind === 'inc') {
     msg = 'INCOMPLETE'; nx.down = G.down + 1;
@@ -729,7 +710,7 @@ function endPlay(r) {
       const gain = Math.round(x - G.los);
       nx.los = x;
       if (r.sack) { msg = 'SACKED!'; sub = r.by.d.name + ' gets home'; addHype(def, 15); color = TEAMS[def].color; }
-      if (x >= G.fdX) { nx.down = 1; if (!r.sack) { msg = 'FIRST DOWN!'; sub = '+' + gain + ' yds'; color = '#ffd23f'; } addHype(off, 6); }
+      if (x >= G.fdX) { SFX.firstDown(); nx.down = 1; if (!r.sack) { msg = 'FIRST DOWN!'; sub = '+' + gain + ' yds'; color = '#ffd23f'; } addHype(off, 6); }
       else {
         nx.down = G.down + 1;
         if (!r.sack) { msg = gain > 0 ? gain + ' YARD GAIN' : gain === 0 ? 'NO GAIN' : 'LOSS OF ' + (-gain); sub = 'Tackle by ' + r.by.d.name; }
@@ -768,6 +749,10 @@ function update(dt) {
   if (G.banner) { G.banner.t += dt; if (G.banner.t > 2.2) G.banner = null; }
   G.popups = G.popups.filter(p => (p.t += dt) < 1.1);
   G.shake = Math.max(0, G.shake - dt);
+  const inGame = G.screen !== 'title' && G.screen !== 'gameover';
+  const hy = Math.max(G.hype[0], G.hype[1]) / 100, onFire = G.fire[0] > 0 || G.fire[1] > 0;
+  audio.music.setIntensity(inGame ? (onFire ? 1 : 0.25 + 0.6 * hy) : 0.3);
+  audio.crowd.setLevel(inGame ? (G.screen === 'live' ? 0.4 + 0.4 * hy : 0.25) : 0.1);
 
   if (G.screen === 'title') {
     const n = POOL.length;
@@ -779,14 +764,15 @@ function update(dt) {
     if (hit('KeyT')) { G.user = 1 - G.user; SFX.menu(); }
     for (let i = 0; i < DIFFS.length; i++) if (hit('Digit' + (i + 1))) { G.diff = i; SFX.menu(); }
     if (ch) { TEAMS[0] = POOL[pick[0]]; TEAMS[1] = POOL[pick[1]]; G.teamsVersion = (G.teamsVersion || 0) + 1; setupPlay(true); SFX.menu(); }
-    if (hit('Enter', 'Space', 'Click')) { SFX.menu(); newGame(); }
+    if (hit('Enter', 'Space', 'Click')) { SFX.menu(); audio.music.start('game'); newGame(); }
     return;
   }
   if (G.screen === 'gameover') {
-    if (hit('Enter', 'Space', 'Click')) { G.screen = 'title'; G.t = 0; SFX.menu(); }
+    if (hit('Enter', 'Space', 'Click')) { G.screen = 'title'; G.t = 0; SFX.menu(); audio.music.start('menu'); }
     return;
   }
   if (hit('KeyP', 'Escape')) G.paused = !G.paused;
+  if (hit('KeyM')) audio.muted = !audio.muted;
   if (G.paused) return;
 
   if (G.screen === 'playcall') {
