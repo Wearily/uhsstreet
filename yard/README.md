@@ -16,7 +16,7 @@ On the title screen, use Up and Down to choose a mode, Left and Right to preview
 | 4 | Toggle center block or route before the snap. Throw to the released center during play |
 | Shift + receiver | Lob over underneath coverage. A normal press throws a faster pass |
 | P | Cycle three passing pages. Use 1, 2 or 3 to select a concept |
-| R | Cycle Dive, Counter, Sweep and Pitch for back 3. L selects Pitch directly. Snapping spends the one designed run per drive. Throw with 1 or 2 before crossing the line, or run |
+| R | Cycle Dive, Counter, Sweep and Pitch for back 3. L selects Pitch directly. Snapping spends the one designed run per drive. The back follows the lane to the line until you steer. Throw with 1 or 2 before crossing the line, or run |
 | B | Send the defensive lineman during a play. A blitz or a defender crossing the line frees the QB to scramble without using the designed run |
 | Space | Snap, juke, cut off a side wall, dive on defense or skip a result |
 | WASD / arrows | Move relative to the camera. Use W to run upfield or close on the opposing offense |

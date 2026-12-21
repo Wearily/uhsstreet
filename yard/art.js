@@ -230,11 +230,11 @@ export function athlete(scene, a, id, away) {
       const speed = Math.hypot(p.vx, p.vz);
       layer.reset();
       const down = p.hit == null ? 0 : T.MathUtils.smoothstep(p.hit, 0.2, 1);
-      const tilt = down * (p.wrapping ? 1.68 : -1.55);
+      const tilt = down * (p.wrapping ? 1.33 : -1.55);
       root.rotation.x = tilt;
       root.position.set(
         0,
-        (1 - Math.cos(tilt)) * (p.wrapping ? 0.38 : 0.25) * height,
+        (1 - Math.cos(tilt)) * (p.wrapping ? 0.21 : 0.225) * height,
         -Math.sin(tilt) * height * (p.wrapping ? 0.67 : 1.04),
       );
       const name =

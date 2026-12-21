@@ -590,6 +590,10 @@ function draw(dt) {
           : 0;
       p.receiving =
         f && (p === f.target || p.playingBall) && f.duration - f.age < 0.28;
+      p.giving =
+        g.handoff && g.exchange && g.phase === "live" && p === c
+          ? T.MathUtils.smoothstep(g.time, 0, 0.36)
+          : 0;
       p.pocket =
         p === c &&
         !f &&

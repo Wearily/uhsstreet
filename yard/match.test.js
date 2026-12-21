@@ -399,3 +399,27 @@ test("closing helpers contribute to one mass-weighted gang tackle", () => {
   g.setup();
   assert.equal(g.tacklers.length, 0);
 });
+
+test("unsteered handoffs follow three distinct designed lanes", () => {
+  const xs = [];
+  for (let n = 1; n <= 3; n++) {
+    const g = new Match(lineup, () => 0.55);
+    for (let i = 0; i < n; i++) g.action("r");
+    g.action(" ");
+    for (let i = 0; i < 180 && !g.crossed && g.phase === "live"; i++)
+      g.step(1 / 90);
+    assert.ok(g.crossed);
+    assert.ok(!g.note.includes("Pass open"));
+    xs.push(g.carrier.x);
+  }
+  assert.ok(Math.abs(xs[0]) < 2 && xs[1] < -3 && xs[2] > 5);
+});
+test("a called pitch is caught behind the release point", () => {
+  const g = new Match(lineup, () => 0.5);
+  g.action("l");
+  g.action(" ");
+  const release = g.carrier.z;
+  for (let i = 0; i < 120 && g.carrier.slot === 0; i++) g.step(1 / 90);
+  assert.ok(g.carrier.z < release);
+  assert.equal(g.carrier.slot, 3);
+});

@@ -98,6 +98,13 @@ export function motion(skeleton, root, height) {
         arm(s, s * 0.12, 1.26 + 0.31 * stretch, 0.26 + 0.29 * stretch);
       return true;
     }
+    if (p.giving) {
+      const u = p.giving;
+      turn(spine, 0.2 * u, -0.5 * u);
+      arm(-1, -0.18 - 0.39 * u, 1.33 - 0.2 * u, 0.31 - 0.14 * u);
+      arm(1, 0.02 - 0.38 * u, 1.32 - 0.19 * u, 0.35 - 0.16 * u);
+      return true;
+    }
     if (p.pocket) {
       const scan = Math.sin(t * 2.7) * 0.42,
         rock = Math.sin(5 * t) * 0.028;
