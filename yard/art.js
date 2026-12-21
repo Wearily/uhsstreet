@@ -83,6 +83,17 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { dressAthlete } from "../street3d/gear.js";
 import rig from "../street3d/assets/athlete.glb";
+import { cloth } from "./surfaces.js";
+import { sculpt } from "./face.js";
+const jeans = new T.Texture(cloth);
+jeans.needsUpdate = true;
+jeans.wrapT = jeans.wrapS = T.RepeatWrapping;
+const denim = new T.MeshStandardMaterial({
+  vertexColors: true,
+  map: jeans,
+  side: T.DoubleSide,
+  roughness: 0.94,
+});
 const asset = await new GLTFLoader().parseAsync(rig.buffer, "");
 const clips = new Map(asset.animations.map((c) => [c.name, c]));
 
@@ -94,11 +105,11 @@ export function athlete(scene, a, id, away) {
   root.add(model);
   const height = a.height / 36 / 1.83,
     bulk = (Math.sqrt(a.weight / 145) * 70) / a.height;
-  model.scale.set(height * 1.32 * bulk ** 1.65, height, height * 1.17 * bulk);
+  model.scale.set(height * 1.28 * bulk ** 1.65, height, height * 1.17 * bulk);
   const team = {
-    color: away ? 0xb61e35 : 0x073c55,
-    trim: away ? 0xffdc99 : lime,
-    pants: away ? 0x695244 : 0x252437,
+    color: away ? 0xe4dccc : 0x211f26,
+    trim: away ? 0x922237 : 0xf3b12f,
+    pants: away ? 0xb79564 : 0x49546a,
   };
   const skin = [0xb66036, 0x89432d, 0xc77b4e, 0x83432d][id % 4];
   let skeleton;
@@ -145,19 +156,21 @@ export function athlete(scene, a, id, away) {
     style:
       id === 0
         ? {
-            head: "cap-back",
+            head: "bandana",
             hair: "fade",
             face: "none",
             chain: "gold",
             gloves: true,
             sleeve: "left",
-            shoes: "trim",
+            shoes: "white",
           }
         : undefined,
   };
   dressAthlete(T, {
     numbers: false,
-    longPants: id % 3 === 2,
+    sculpt,
+    denim,
+    longPants: id % 3 !== 1,
     streetKit: jersey(player, team),
     root,
     skeleton,

@@ -1,3 +1,4 @@
+import { cloth } from "./surfaces.js";
 import * as T from "three";
 
 // One wrapped fabric atlas. The seam falls under the left sleeve.
@@ -17,6 +18,20 @@ export function jersey(player, team) {
         c.fillStyle = "#020919b3";
         c.fillRect(i, y, 2, 4);
       }
+    c.save();
+    c.globalCompositeOperation = "soft-light";
+    c.globalAlpha = 0.65;
+    c.drawImage(cloth, 80, 0, 600, 1024, 0, 0, 1024, 512);
+    c.restore();
+    for (let x = 0; x < 1024; x += 9) {
+      const fold = Math.sin(x * 0.08) * 6;
+      c.fillStyle = "#03040b55";
+      c.beginPath();
+      c.moveTo(x, 472);
+      c.lineTo(x + fold, 390 + fold * 9);
+      c.lineTo(x + 6, 470);
+      c.fill();
+    }
     for (let i of [0, 512, 1024]) {
       c.fillStyle = "#05091a77";
       c.fillRect(i - 51, 0, 102, 512);
@@ -27,15 +42,19 @@ export function jersey(player, team) {
       c.textAlign = "center";
       c.lineJoin = "round";
       c.strokeStyle = "#0b0918";
-      c.fillStyle = "#ffefcd";
+      c.fillStyle = "#" + new T.Color(team.trim).getHexString();
       const print = (s, y, size) => {
-        c.font = size + "px Anton";
-        c.lineWidth = size * 0.072;
+        c.font = size + (size > 100 ? "px Varsity" : "px Barlow");
+        c.lineWidth = size * 0.086;
+        c.strokeStyle = team.color === 0x211f26 ? "#fcf1de" : "#171425";
+        c.strokeText(s, i, y, 218);
+        c.lineWidth = size * 0.04;
+        c.strokeStyle = c.fillStyle;
         c.strokeText(s, i, y, 218);
         c.fillText(s, i, y, 218);
       };
       print(i === 256 ? "U H S" : player.name.toUpperCase(), 141, 38);
-      print(String(player.number), 367, 238);
+      print(String(player.number), 360, 245);
     }
     c.fillStyle = "#11141e";
     c.fillRect(0, 0, 1024, 45);
@@ -54,7 +73,7 @@ export function jersey(player, team) {
     const segments = 40;
     // Taper from a loose hem over the hips to the shoulders and ribbed neck.
     const rings = [
-      [0.93, 0.202, 0.15],
+      [0.888, 0.21, 0.164],
       [0.971, 0.206, 0.155],
       [1.01, 0.201, 0.154],
       [1.07, 0.194, 0.149],
@@ -62,8 +81,8 @@ export function jersey(player, team) {
       [1.18, 0.181, 0.14],
       [1.25, 0.2, 0.148],
       [1.34, 0.222, 0.159],
-      [1.41, 0.236, 0.156],
-      [1.46, 0.218, 0.151],
+      [1.41, 0.255, 0.159],
+      [1.46, 0.235, 0.151],
       [1.49, 0.18, 0.134],
       [1.528, 0.116, 0.112],
       [1.545, 0.075, 0.082],
@@ -87,8 +106,8 @@ export function jersey(player, team) {
           t = u * Math.PI * 2 - Math.PI / 2;
         let fold =
           (0.002 + 0.005 * Math.max(0, 1.3 - y) * 3) * Math.sin(12 * t + y * 7);
-        let v = (y - 0.93) / 0.615;
-        let neck = j >= 10 ? Math.max(0, Math.cos(t)) ** 10 * 0.036 : 0;
+        let v = (y - 0.888) / 0.657;
+        let neck = j >= 10 ? Math.max(0, Math.cos(t)) ** 16 * 0.068 : 0;
         pos.push(
           (w + fold) * Math.sin(t),
           y - neck + 0.005 * Math.sin(t * 5 + y * 12),

@@ -11,6 +11,8 @@
   "dependencies": {
     "@fontsource/anton": "^5.3.1",
     "@fontsource/barlow-condensed": "^5.3.1",
+    "@fontsource/graduate": "^5.3.1",
+    "@fontsource/permanent-marker": "^5.3.1",
     "esbuild": "^0.28.2",
     "prettier": "^3.10.3",
     "three": "^0.180.0"

@@ -427,7 +427,8 @@ export function dressAthlete(THREE, ctx) {
 
   // ---- FACE ----------------------------------------------------------------------------------
   const EYE = 97 * DEG;   // polar angle of the eye line
-  if (!style.noFace) {
+  if (ctx.sculpt) ctx.sculpt({headPatch,headPt,dirPole,geoPiece,place,col,mix,C,HEAD,DEG,THREE});
+  else if (!style.noFace) {
     const shades = style.face === 'visor-shades';
     if (!shades) for (const s of [-1, 1]) {
       const a = s * 21 * DEG;
@@ -529,8 +530,8 @@ export function dressAthlete(THREE, ctx) {
     const s = SIDE[sd], th = B('thigh' + sd).p, sh = B('shin' + sd).p, ft = B('foot' + sd).p, toe = B('toe' + sd).p;
     const legSet = new RegExp('thigh' + sd + '|shin' + sd);
     if (ctx.streetKit) {
-      band({A:th,B:sh,t0:0.1,t1:1.08,rings:10,sectors:20,round:.75,pad:k=>.005+.031*k+.004*Math.sin(k*14),set:legSet,rmax:.15,color:k=>k===1?col.accent:col.pants,skin:'thigh'+sd});
-      if(ctx.longPants) band({A:sh,B:ft,t0:-.09,t1:1.08,rings:14,sectors:18,round:.78,pad:k=>.028+.018*k+.004*Math.sin(k*17),set:legSet,rmax:.14,color:k=>mix(col.pants,col.black,.1*Math.sin(23*k)+.1),skin:'shin'+sd});
+      band({mat:2,A:th,B:sh,t0:0.1,t1:1.08,rings:10,sectors:20,round:.58,pad:k=>.004+.025*k+.007*Math.sin(k*14),set:legSet,rmax:.15,color:k=>k===1?col.black:col.pants,skin:'thigh'+sd});
+      if(ctx.longPants) band({mat:2,A:sh,B:ft,t0:-.09,t1:1.08,rings:14,sectors:18,round:.53,pad:k=>.021+.014*k+.006*Math.sin(k*19),set:legSet,rmax:.14,color:k=>mix(col.pants,col.black,.1*Math.sin(23*k)+.1),skin:'shin'+sd});
     }
     // baggy shorts leg + hem trim
     band({ A: th, B: sh, t0: 0.42, t1: 0.86, rings: 4, sectors: 14, round: 0.3, pad: k => 0.004 + 0.017 * k, lip0: false, set: legSet,
@@ -651,6 +652,14 @@ export function dressAthlete(THREE, ctx) {
   geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
   geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  if(ctx.denim){
+    const uv = new Float32Array(nv*2)
+    for(let i=0;i<nv;i++){
+      uv[2*i]=.5+pos[3*i]*1.8
+      uv[2*i+1]=pos[3*i+1]*1.25+pos[3*i+2]*.14
+    }
+    geo.setAttribute('uv',new THREE.BufferAttribute(uv,2))
+  }
   geo.applyMatrix4(xf);
   const sh = shared(THREE);
   const attachSkinned = (g, material) => {
@@ -662,7 +671,7 @@ export function dressAthlete(THREE, ctx) {
     m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true;
     return m;
   };
-  const gearMesh = attachSkinned(geo, [sh.matte, sh.gloss]);
+  const gearMesh = attachSkinned(geo, [sh.matte, sh.gloss, ctx.denim || sh.matte]);
   const out = [gearMesh];
   if (ctx.streetKit) out.push(ctx.streetKit({attachSkinned,xf,bones:M.bone}));
 

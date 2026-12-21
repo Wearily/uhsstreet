@@ -309,7 +309,11 @@ function hud() {
     $("#heat").value = g.heat;
   }
 }
-await document.fonts.load("30px Anton");
+await Promise.all(
+  ["Anton", "Barlow", "Varsity", "Marker"].map((font) =>
+    document.fonts.load("30px " + font),
+  ),
+);
 const site = west(scene);
 let ball = pigskin(scene);
 const cache = new Map();
@@ -331,7 +335,7 @@ const scrimmage = line(0x32cfff),
   marker = line(0xffca14),
   ring = new T.Mesh(
     new T.RingGeometry(0.69, 0.79, 40),
-    new T.MeshBasicMaterial({ color: 0xdbff30, side: T.DoubleSide }),
+    new T.MeshBasicMaterial({ color: 0xffb421, side: T.DoubleSide }),
   );
 scene.add(ring);
 ring.rotation.x = -Math.PI / 2;
@@ -340,7 +344,7 @@ const routes = Array.from({ length: 3 }, () => {
   let line = new T.Line(
     new T.BufferGeometry(),
     new T.LineDashedMaterial({
-      color: 0xddff44,
+      color: 0xffc038,
       dashSize: 0.52,
       gapSize: 0.25,
     }),
@@ -391,11 +395,11 @@ function draw() {
     m.root.visible = true;
     m.root.rotation.z = 0;
     m.root.position.set(0, 0, 32);
-    m.root.rotation.y = -0.74;
+    m.root.rotation.y = -0.44;
     m.pose(clock, { vx: 0, vz: 0 }, true, true);
     follow(m);
-    camera.position.set(-0.9, 0.57, 32 + Math.max(2.94, 2.55 / camera.aspect));
-    camera.lookAt(0, 0.96, 32);
+    camera.position.set(-0.24, 0.52, 32 + Math.max(2.4, 2.18 / camera.aspect));
+    camera.lookAt(0, 1.025, 32);
     camera.setViewOffset(
       innerWidth,
       innerHeight,
@@ -419,11 +423,11 @@ function draw() {
     let wide = clamp(1.6 / camera.aspect, 1, 2);
     let dist = (g.passed && !f ? 14 : 20) * wide;
     let lead = focus < 0 && !g.passed ? 8 : 0;
-    let target = new T.Vector3(x * 0.66, dist * 0.55, z + lead - focus * dist);
+    let target = new T.Vector3(x * 0.66, dist * 0.41, z + lead - focus * dist);
     if (g.phase === "ready" || camera.position.distanceTo(target) > 30)
       camera.position.copy(target);
     else camera.position.lerp(target, 0.13);
-    camera.lookAt(x * 0.69, 0.3, z + lead + focus * 6);
+    camera.lookAt(x * 0.69, 0.3, z + lead + focus * 8);
     if (g.phase === "dead" && g.note.includes("Touchdown")) {
       const side = x > 0 ? -1 : 1;
       camera.position.set(x + side * 3.6, 0.72, z + 2.6);

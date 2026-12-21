@@ -3,7 +3,7 @@ import fs from "node:fs";
 const result = await build({
   entryPoints: ["main.js"],
   bundle: true,
-  loader: { ".glb": "binary" },
+  loader: { ".glb": "binary", ".jpg": "dataurl" },
   format: "esm",
   write: false,
   minify: true,
@@ -11,7 +11,12 @@ const result = await build({
 });
 
 let html = fs.readFileSync("template.html", "utf8");
-for (let font of ["anton", "barlow-condensed"]) {
+for (let font of [
+  "anton",
+  "barlow-condensed",
+  "graduate",
+  "permanent-marker",
+]) {
   const dir = "node_modules/@fontsource/" + font;
   html = html
     .replace(
@@ -21,7 +26,7 @@ for (let font of ["anton", "barlow-condensed"]) {
           "/files/" +
           font +
           "-latin-" +
-          (font === "anton" ? 400 : 700) +
+          (font === "barlow-condensed" ? 700 : 400) +
           "-normal.woff2",
         "base64",
       ),
