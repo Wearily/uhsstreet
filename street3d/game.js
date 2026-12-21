@@ -6,6 +6,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createFX } from './fx.js';
+import { createUI } from './ui.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
@@ -756,7 +757,7 @@ function update(dt) {
     return;
   }
   if (G.screen === 'gameover') {
-    if (hit('Enter', 'Space', 'Click')) { G.screen = 'title'; SFX.menu(); }
+    if (hit('Enter', 'Space', 'Click')) { G.screen = 'title'; G.t = 0; SFX.menu(); }
     return;
   }
   if (hit('KeyP', 'Escape')) G.paused = !G.paused;
@@ -764,8 +765,8 @@ function update(dt) {
 
   if (G.screen === 'playcall') {
     const list = G.offense === G.user ? OFF_PLAYS : DEF_PLAYS;
-    if (hit('ArrowUp', 'KeyW')) { G.menuSel = (G.menuSel + list.length - 1) % list.length; SFX.menu(); }
-    if (hit('ArrowDown', 'KeyS')) { G.menuSel = (G.menuSel + 1) % list.length; SFX.menu(); }
+    if (hit('ArrowUp', 'KeyW', 'ArrowLeft', 'KeyA')) { G.menuSel = (G.menuSel + list.length - 1) % list.length; SFX.menu(); }
+    if (hit('ArrowDown', 'KeyS', 'ArrowRight', 'KeyD')) { G.menuSel = (G.menuSel + 1) % list.length; SFX.menu(); }
     let pick = -1;
     for (let i = 0; i < list.length; i++) if (hit('Digit' + (i + 1), 'Numpad' + (i + 1))) pick = i;
     if (hit('Enter', 'Space')) pick = G.menuSel;
@@ -1515,8 +1516,8 @@ function updateCamera3(dt) {
     wantLook.set(40, 0, MID_Y);
     k = 1 - Math.pow(0.2, dt);
   } else if (G.screen === 'playcall' || G.screen === 'presnap') {
-    wantPos.set(G.los - 17.5, 10.5, MID_Y);
-    wantLook.set(G.los + 4, 0.5, MID_Y);
+    wantPos.set(G.los - 22, 13, MID_Y);
+    wantLook.set(G.los - 2.5, 0.5, MID_Y);
   } else if (G.screen === 'dead' && G.celeb) {
     const c = G.celeb, a = G.deadT * 0.6 + 2.4, dir = attackDir(c.team);
     wantPos.set(c.x + Math.cos(a) * 6.5 * dir, 2.6, c.y + Math.sin(a) * 6.5);
@@ -1594,26 +1595,24 @@ function drawPopups3() {
   ctx.globalAlpha = 1;
 }
 
+let UI = null;
 function drawOverlay() {
+  if (!UI) UI = createUI({ ctx, G, TEAMS, OFF_PLAYS, DEF_PLAYS, W, H, FONT, FONT2, GOAL_X, EZ, FIELD_LEN, MID_Y, ord });
   ctx.setTransform(hudScale, 0, 0, hudScale, 0, 0);
   ctx.clearRect(0, 0, W, H);
   if (G.screen === 'title' || G.screen === 'gameover') {
-    drawHUD();
-    G.screen === 'title' ? drawTitle() : drawGameOver();
-    if (!ATH) { ctx.fillStyle = '#ffd23f'; ctx.font = `bold 16px ${FONT2}`; ctx.textAlign = 'center'; ctx.fillText('LOADING PLAYERS ' + Math.round(athProgress * 100) + '%', W / 2, H - 40); }
+    if (G.screen === 'title') { if (!ATH) { UI.drawLoading(athProgress); return; } UI.drawTitle(); }
+    else UI.drawGameOver();
     return;
   }
   drawRoutes3();
   drawLabels();
   drawPopups3();
-  drawHUD();
-  if (G.screen === 'playcall') drawPlayCall();
-  if (G.screen === 'presnap') drawPresnapHint();
-  drawBanner();
-  if (G.paused) {
-    ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = '#fff'; ctx.font = `48px ${FONT}`; ctx.textAlign = 'center'; ctx.fillText('PAUSED', W / 2, H / 2);
-  }
+  UI.drawHUD();
+  if (G.screen === 'playcall') UI.drawPlayCall();
+  if (G.screen === 'presnap') UI.drawPresnapHint();
+  UI.drawBanner();
+  if (G.paused) UI.drawPaused();
 }
 
 // ---------- main loop ----------
