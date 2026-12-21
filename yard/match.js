@@ -2,6 +2,7 @@ import { assignment, readBall, contest } from "./coverage.js";
 import { BASE_STARS } from "./ratings.js";
 import players from "./players.json" with { type: "json" };
 export { players };
+export const CATCH_WINDOW = 0.32;
 export const LENGTH = 60,
   EDGE = 17,
   WIDE = 12,
@@ -141,6 +142,10 @@ export class Match {
         stun: 0,
         move: 0,
         throwing: 0,
+        secure: 0,
+        elevation: 0,
+        verticalSpeed: 0,
+        swatting: false,
         boost: 0,
         energy: 1,
         cool: 0,
@@ -239,6 +244,18 @@ export class Match {
       return;
     }
     if (this.phase !== "live") return;
+    const f = this.flight;
+    if (f && k === " " && !f.lateral) {
+      // One attempt per throw. An early input leaves the normal catch in play.
+      if (f.attempt || this.user.stun) return;
+      const p = this.attack ? this.user : f.target;
+      f.attempt = p;
+      if (f.duration - f.age <= CATCH_WINDOW) {
+        f.timed = p;
+        p.swatting = !!this.attack;
+      } else this.message("Early");
+      return;
+    }
     if (!this.attack && this.flight) return;
     let p = this.user;
     if (this.exchange && !this.attack) return;
@@ -366,7 +383,7 @@ export class Match {
       challenged: new Set(),
       lob,
       release: (p.height / 36) * 0.87,
-      arrival: (t.height / 36) * 0.81,
+      arrival: (t.height / 36) * 0.81 + (lob ? 0.44 : 0),
       x: p.x,
       z: p.z,
       tx: clamp(
@@ -408,6 +425,9 @@ export class Match {
     this.timer = 2.2;
     for (let p of this.all) {
       p.throwing = 0;
+      p.secure = 0;
+      p.move = 0;
+      p.wall = 0;
       p.vx = 0;
       p.vz = 0;
       p.blocking = false;
@@ -444,6 +464,8 @@ export class Match {
       for (let p of this.all) {
         p.x = clamp(p.x + p.slideX * dt, -EDGE, EDGE);
         p.z = clamp(p.z + p.slideZ * dt, -4, LENGTH + END - 1);
+        p.elevation = Math.max(0, p.elevation - dt * 1.65);
+        p.swatting = false;
         p.slideX *= 0.91;
         p.slideZ *= 0.91;
       }
@@ -502,7 +524,15 @@ export class Match {
       }
     }
     for (let p of this.all) {
-      for (let key of ["wall", "cool", "move", "stun", "throwing", "boost"])
+      for (let key of [
+        "secure",
+        "wall",
+        "cool",
+        "move",
+        "stun",
+        "throwing",
+        "boost",
+      ])
         p[key] = Math.max(0, p[key] - dt);
       let tx = p.x,
         tz = p.z,
@@ -510,6 +540,26 @@ export class Match {
         rate = 1;
       p.blocking = false;
       p.playingBall = false;
+      p.swatting = f?.timed === p && p.team !== this.attack;
+      if (
+        f &&
+        !f.lateral &&
+        (p === f.target ||
+          p.swatting ||
+          (p.team !== this.attack && readBall(p, f)))
+      ) {
+        const remaining = f.duration - f.age;
+        const jump = f.lob ? 0.39 : p.swatting ? 0.23 : 0.065;
+        p.elevation = jump * Math.max(0, 1 - (remaining / 0.255) ** 2);
+        p.verticalSpeed =
+          p.elevation > 0 ? (2 * jump * remaining) / 0.255 ** 2 : 0;
+      } else {
+        p.elevation = Math.max(
+          0,
+          p.elevation + p.verticalSpeed * dt - 5.364 * dt ** 2,
+        );
+        p.verticalSpeed = p.elevation > 0 ? p.verticalSpeed - 10.728 * dt : 0;
+      }
       if (this.exchange && p === this.off[0]) {
         // Plant for the exchange, even if the user holds sprint at the snap.
       } else if (this.handoff && this.exchange && p === this.off[3]) {
@@ -737,14 +787,14 @@ export class Match {
             d.stun ||
             f.age < 0.32 - 0.022 * d.awareness ||
             f.challenged.has(d) ||
-            distance(d, ball) > 0.78 * reach(d) ||
-            ball.y > (d.height / 36) * 1.22 ||
+            distance(d, ball) > (d.swatting ? 1.04 : 0.78) * reach(d) ||
+            ball.y > (d.height / 36) * 1.22 + d.elevation ||
             distance(d, f.target) < 1.6
           )
             continue;
           f.challenged.add(d);
           const roll = this.random();
-          if (roll < 0.22 + 0.08 * d.awareness) {
+          if (roll < (d.swatting ? 0.88 : 0.22 + 0.08 * d.awareness)) {
             const pick = roll < 0.025 * d.hands;
             this.flight = null;
             if (pick) this.carrier = d;
@@ -763,23 +813,35 @@ export class Match {
           r = f.target,
           eligible = this.def.filter((p) => !p.stun && !f.challenged.has(p)),
           d = eligible.length ? nearest(eligible, landing) : null;
+        const timed = f.timed === r;
+        const swat =
+          f.timed && !timed && eligible.includes(f.timed) ? f.timed : null;
         const { pressure, pick } = contest(d, r, f);
+        const bat = swat ? contest(swat, r, f).pressure : 0;
         this.flight = null;
-        if (pick > 0 && this.random() < pick) {
+        if (bat > 0 && this.random() < bat * (0.68 + 0.05 * swat.awareness)) {
+          this.loose = ballAt(f);
+          this.heat = Math.min(100, this.heat + 18);
+          this.end("Swatted");
+          return;
+        }
+        if (pick > 0 && this.random() < pick * (timed ? 0.56 : 1)) {
           this.carrier = d;
           this.end("Picked off", clamp(landing.z, 1, LENGTH - 1), true);
           return;
         }
         if (
-          distance(r, landing) > 1.8 * reach(r) ||
+          distance(r, landing) > (timed ? 2.1 : 1.8) * reach(r) ||
           this.random() >
             (f.lateral ? 0.87 + r.hands * 0.025 : 0.72 + r.hands * 0.054) -
-              pressure * 0.32
+              pressure * 0.32 +
+              (timed ? 0.14 : 0)
         ) {
           this.loose = ballAt(f);
           this.end(pressure > 0.4 ? "Pass breakup" : "Incomplete");
           return;
         }
+        r.secure = f.lateral ? 0 : 0.31;
         this.carrier = r;
         if (f.lateral) this.exchangeTime = this.time;
         if (r.z >= LENGTH) {
@@ -788,10 +850,14 @@ export class Match {
         }
         if (!this.attack) {
           this.user = r;
-          this.heat = Math.min(100, this.heat + 20);
+          this.heat = Math.min(100, this.heat + (timed ? 28 : 20));
         }
         if (r.z > this.spot) this.crossed = true;
-        this.message(f.lateral ? "Lateral • Pass open" : "Caught • " + r.name);
+        this.message(
+          f.lateral
+            ? "Lateral • Pass open"
+            : (timed ? "Clean catch • " : "Caught • ") + r.name,
+        );
       }
       return;
     }

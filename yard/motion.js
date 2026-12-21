@@ -54,7 +54,7 @@ export function motion(skeleton, root, height) {
     align(a, b, elbow);
     align(b, h, goal);
   }
-  function pose(p, t) {
+  function pose(p, t, holding, ready) {
     const head = bones["DEF-head"],
       spine = bones["DEF-spine002"];
     const turn = (b, x, y) => {
@@ -62,12 +62,33 @@ export function motion(skeleton, root, height) {
       b.rotateX(x);
       b.rotateY(y);
     };
+    // Bend around the athlete's lateral axis, independent of bone roll.
+    function hinge(b, radians) {
+      save(b);
+      const axis = new V(1, 0, 0)
+        .applyQuaternion(root.getWorldQuaternion(new T.Quaternion()))
+        .applyQuaternion(
+          b.parent.getWorldQuaternion(new T.Quaternion()).invert(),
+        );
+      b.quaternion.premultiply(
+        new T.Quaternion().setFromAxisAngle(axis, radians),
+      );
+    }
+    function bend(side, amount) {
+      hinge(bones["DEF-thigh" + side], -amount);
+      hinge(bones["DEF-shin" + side], amount * 2);
+      hinge(bones["DEF-foot" + side], -amount);
+    }
     if (p.hit != null) {
       const u = p.hit,
         wrap = p.wrapping;
       const fold = smooth(u, 0, 0.38),
         down = smooth(u, 0.23, 0.98);
       turn(spine, (wrap ? 0.44 : 0.27) * fold * (1 - 0.68 * down), 0.18 * fold);
+      // The near knee buckles first, then the trailing leg folds on impact.
+      bend("L", fold * (wrap ? 0.46 : 0.32));
+      bend("R", fold * (wrap ? 0.18 : 0.6));
+      turn(head, -0.23 * down, 0.12 * fold);
       if (wrap)
         for (const s of [-1, 1])
           arm(s, 0.22 * s, 1.04 - 0.12 * fold, 0.55 - 0.18 * down);
@@ -92,10 +113,31 @@ export function motion(skeleton, root, height) {
       arm(1, 0.21, 1.33, 0.45 - 0.36 * extend);
       return true;
     }
-    if (p.receiving || p.intercept) {
-      const stretch = p.receiving ? 1 : 1 - smooth(p.intercept, 0, 0.42);
-      for (const s of [-1, 1])
-        arm(s, s * 0.12, 1.26 + 0.31 * stretch, 0.26 + 0.29 * stretch);
+    if (p.receiving || p.intercept || p.secure) {
+      const extension = p.receiving
+        ? smooth(0.28 - p.reachTime, 0, 0.19)
+        : p.secure
+          ? smooth(p.secure, 0, 0.31)
+          : 1 - smooth(p.intercept, 0, 0.42);
+      const twist = (p.reachTurn || 0) * extension;
+      turn(spine, -0.09 * extension, twist * 0.49);
+      turn(head, -0.14 * extension, twist * 0.41);
+      if (p.elevation > 0.08) {
+        bend("R", 0.24);
+        bend("L", 0.1);
+      }
+      for (const s of [-1, 1]) {
+        const raise = p.swatting && s === -1 ? 0.4 : 0;
+        arm(
+          s,
+          s * 0.12 +
+            (p.swatting ? 0 : Math.sin(twist) * 0.28) -
+            0.18 * (1 - extension),
+          1.21 + 0.36 * extension + raise,
+          0.24 + 0.24 * extension,
+          true,
+        );
+      }
       return true;
     }
     if (p.giving) {
@@ -113,6 +155,34 @@ export function motion(skeleton, root, height) {
       arm(-1, -0.18, 1.33 + rock, 0.31);
       arm(1, 0.02, 1.32 + rock, 0.35);
       return true;
+    }
+    if (p.stun || p.celebrate) return false;
+    const drive = Math.sin((Math.PI * (p.move || 0)) / 0.4);
+    if (p.move && !holding) {
+      turn(spine, 0.46 * drive, 0);
+      for (const s of [-1, 1]) arm(s, s * 0.23, 1.05, 0.57);
+      return true;
+    }
+    if (holding) {
+      const pump = Math.sin(13 * t) * 0.025;
+      turn(
+        spine,
+        drive * (p.truck ? 0.46 : 0.18),
+        drive * (p.truck ? -0.32 : 0.35),
+      );
+      turn(head, -0.12 * drive, 0.1 * Math.sin(t * 2));
+      arm(-1, -0.245, 1.17 + pump - 0.14 * drive, 0.29);
+      if (p.truck && p.move) arm(1, 0.19, 1.16, 0.3 + 0.28 * drive);
+      return true;
+    }
+    if (ready && p.slot !== 3 && p.slot !== 4) {
+      const flex = 0.34 + 0.04 * Math.sin(t * 3 + p.id);
+      bend("L", flex);
+      bend("R", flex * 0.8);
+      turn(spine, 0.31, 0.09);
+      turn(head, -0.19, 0.13 * Math.sin(t * 2 + p.id));
+      arm(1, 0.29, 1.02, 0.39);
+      arm(-1, -0.27, 0.92, 0.02);
     }
     return false;
   }

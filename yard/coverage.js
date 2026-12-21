@@ -60,8 +60,8 @@ export function contest(d, r, f) {
   if (!d || d.stun || f.challenged.has(d)) return { pressure: 0, pick: 0 };
   const point = { x: f.tx, z: f.tz },
     dist = gap(d, point);
-  const span = (d.height / 70) * (d.move ? 1.32 : 0.98);
-  const read = f.age >= 0.46 - 0.038 * d.awareness || d.move;
+  const span = (d.height / 70) * (d.swatting ? 1.37 : d.move ? 1.32 : 0.98);
+  const read = f.age >= 0.46 - 0.038 * d.awareness || d.move || d.swatting;
   if (!read || dist > span + 0.32) return { pressure: 0, pick: 0 };
   // A trailing corner cannot intercept through a receiver who has boxed him out.
   const len = Math.max(0.01, gap(point, f));

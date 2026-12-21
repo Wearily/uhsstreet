@@ -201,10 +201,10 @@ export function athlete(scene, a, id, away) {
   });
   // Fit headwear against the bind mesh before swapping in the sculpt.
   for (const cut of headCuts) cut();
-  const forearm = skeleton.bones.find((b) => b.name === "DEF-forearmR");
+
   const hand = skeleton.bones.find((b) => b.name === "DEF-handR");
   const mixer = new T.AnimationMixer(model);
-  let action, last, baseForearm;
+  let action, last;
   const shadow = mesh(
     new T.CircleGeometry(1, 32),
     outer,
@@ -230,12 +230,15 @@ export function athlete(scene, a, id, away) {
       const speed = Math.hypot(p.vx, p.vz);
       layer.reset();
       const down = p.hit == null ? 0 : T.MathUtils.smoothstep(p.hit, 0.2, 1);
-      const tilt = down * (p.wrapping ? 1.33 : -1.55);
+      const dive =
+        p.move && !holding && !p.stun ? Math.sin((Math.PI * p.move) / 0.4) : 0;
+      const tilt = down * (p.wrapping ? 1.33 : -1.55) + dive * 0.79;
       root.rotation.x = tilt;
       root.position.set(
         0,
-        (1 - Math.cos(tilt)) * (p.wrapping ? 0.21 : 0.225) * height,
-        -Math.sin(tilt) * height * (p.wrapping ? 0.67 : 1.04),
+        (1 - Math.cos(tilt)) * (p.wrapping ? 0.21 : 0.225) * height -
+          (ready && !holding && p.slot !== 3 && p.slot !== 4 ? 0.045 : 0),
+        -Math.sin(tilt) * height * (dive ? 0.38 : p.wrapping ? 0.67 : 1.04),
       );
       const name =
         p.hit != null
@@ -244,22 +247,32 @@ export function athlete(scene, a, id, away) {
             ? "Dance_Loop"
             : p.stun
               ? "Death01"
-              : p.throwing
-                ? "Idle_Loop"
-                : p.blocking
-                  ? "Push_Loop"
-                  : p.wall
-                    ? "Jump_Loop"
-                    : ready && !holding && (p.slot === 4 || p.slot === 3)
-                      ? "Crouch_Idle_Loop"
-                      : speed > 4.6
-                        ? "Sprint_Loop"
-                        : speed > 0.6
-                          ? "Jog_Fwd_Loop"
-                          : "Idle_Loop";
+              : p.elevation > 0.13
+                ? "Jump_Loop"
+                : p.throwing
+                  ? "Idle_Loop"
+                  : p.blocking
+                    ? "Push_Loop"
+                    : p.wall
+                      ? "Jump_Loop"
+                      : ready && !holding && (p.slot === 4 || p.slot === 3)
+                        ? "Crouch_Idle_Loop"
+                        : speed > 4.6
+                          ? "Sprint_Loop"
+                          : speed > 0.6
+                            ? speed < 2.9
+                              ? "Walk_Loop"
+                              : "Jog_Fwd_Loop"
+                            : "Idle_Loop";
       let next = mixer.clipAction(clips.get(name));
       if (action !== next) {
+        const moving = /Sprint|Jog|Walk/;
+        const phase =
+          action && moving.test(action.getClip().name)
+            ? action.time / action.getClip().duration
+            : (id * 0.382) % 1;
         next.reset().play();
+        if (moving.test(name)) next.time = phase * next.getClip().duration;
         if (ready) next.time = next.getClip().duration * ((id * 0.382) % 1);
         if (name === "Death01") {
           next.setLoop(T.LoopOnce, 1);
@@ -268,15 +281,14 @@ export function athlete(scene, a, id, away) {
         if (action) next.crossFadeFrom(action, 0.12, false);
         action = next;
       }
+      const cadence = { Sprint_Loop: 6.8, Jog_Fwd_Loop: 3.8, Walk_Loop: 1.65 }[
+        name
+      ];
       action.timeScale = p.stun
         ? 1.7
-        : p.throwing
-          ? 2.2
-          : speed > 4.6
-            ? speed / 6.8
-            : 1;
-      if (baseForearm) forearm.quaternion.copy(baseForearm);
-      baseForearm = null;
+        : cadence
+          ? T.MathUtils.clamp(speed / (cadence * height), 0.42, 1.65)
+          : 1;
       mixer.update(
         last == null ? 0.03 : Math.min(0.125, Math.max(0, t - last)),
       );
@@ -286,30 +298,27 @@ export function athlete(scene, a, id, away) {
         mixer.update(0);
       }
       last = t;
-      const posed = layer.pose(p, t);
+      const posed = layer.pose(p, t, holding, ready);
       if (holding) {
         root.updateMatrixWorld(true);
-        // Bend the carrying arm toward the ribs in the player's local plane.
-        if (!posed && forearm && !p.stun && !p.celebrate) {
-          baseForearm = forearm.quaternion.clone();
-          const axis = new T.Vector3(-1, 0, 0)
-            .applyQuaternion(root.quaternion)
-            .applyQuaternion(
-              forearm.parent.getWorldQuaternion(new T.Quaternion()).invert(),
-            );
-          forearm.quaternion.premultiply(
-            new T.Quaternion().setFromAxisAngle(
-              axis,
-              speed < 0.6 ? 1.04 : 0.55,
-            ),
-          );
-          root.updateMatrixWorld(true);
-        }
-
         root.worldToLocal(hand.getWorldPosition(v));
         grip.position.copy(v);
+        if (
+          posed &&
+          !p.pocket &&
+          !p.intercept &&
+          !p.throwing &&
+          p.hit == null &&
+          !p.giving
+        ) {
+          const tuck = p.secure ? 1 - p.secure / 0.31 : 1;
+          grip.position.add(
+            new T.Vector3(0.044, 0.012 + 0.065 * tuck, 0.045 - 0.142 * tuck),
+          );
+          return;
+        }
         if (posed) {
-          grip.position.x += 0.085;
+          grip.position.x += 0.073;
           grip.position.y += 0.012;
           grip.position.z += 0.045;
           return;

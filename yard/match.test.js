@@ -423,3 +423,64 @@ test("a called pitch is caught behind the release point", () => {
   assert.ok(g.carrier.z < release);
   assert.equal(g.carrier.slot, 3);
 });
+
+test("a timed catch extends reach while early tapping keeps automatic catching", () => {
+  function sample(early, timed, offset) {
+    const g = new Match(lineup, () => 0.5);
+    g.action(" ");
+    g.action("2", true);
+    const f = g.flight,
+      r = f.target;
+    r.height = 70;
+    for (const d of g.def) d.z = 50;
+    if (early) g.action(" ");
+    f.tx = r.x + offset;
+    f.tz = r.z;
+    f.age = f.duration - 0.005;
+    if (timed) g.action(" ");
+    g.step(1 / 90);
+    return g.carrier === r;
+  }
+  assert.ok(sample(true, true, 0.45));
+  assert.ok(!sample(true, true, 1.97));
+  assert.ok(!sample(false, false, 1.97));
+  assert.ok(sample(false, true, 1.97));
+  assert.ok(!sample(false, true, 2.3));
+});
+test("swats are local and cannot turn into a dive during flight", () => {
+  function attempt(offset) {
+    const g = new Match(lineup, () => 0.48);
+    g.attack = 1;
+    g.setup();
+    g.action(" ");
+    g.pass(1);
+    const f = g.flight,
+      d = g.user;
+    for (const a of g.def) a.z = 50;
+    f.age = f.duration - 0.004;
+    f.tx = f.target.x;
+    f.tz = f.target.z;
+    d.x = f.tx + offset;
+    d.z = f.tz;
+    g.action(" ");
+    assert.equal(d.move, 0);
+    g.step(1 / 90);
+    return g.note;
+  }
+  assert.equal(attempt(0.38), "Swatted");
+  assert.notEqual(attempt(3), "Swatted");
+});
+test("lob receivers jump, secure the catch and land without stopping", () => {
+  const g = new Match(lineup, () => 0.5);
+  g.action(" ");
+  g.action("1", true);
+  const r = g.flight.target;
+  for (const d of g.def) d.z = 50;
+  while (g.flight) g.step(1 / 90);
+  assert.equal(g.carrier, r);
+  assert.ok(r.elevation > 0.3 && r.secure > 0);
+  assert.ok(Math.hypot(r.vx, r.vz) > 2);
+  for (let i = 0; i < 45; i++) g.step(1 / 90, 0, 1);
+  assert.equal(r.elevation, 0);
+  assert.equal(r.secure, 0);
+});

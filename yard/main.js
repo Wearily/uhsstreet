@@ -11,6 +11,7 @@ import {
   EDGE,
   players,
   lineup,
+  CATCH_WINDOW,
   Match,
   ballAt,
   calls,
@@ -181,7 +182,7 @@ function help(paused = false) {
     (house
       ? "Four downs to score from your zero after a score. No safeties. R cycles Dive, Counter, Sweep and Pitch. One per drive. L picks Pitch. P cycles pass pages. The back can throw before crossing the line. Only a blitz frees the QB to run."
       : "Gain 10 yards in four downs. Safeties score 2.") +
-    "</p><p><b>1 / 2 / 3</b> &nbsp; Pick a play. 4 toggles a center route before the snap<br><b>Space</b> &nbsp; Snap or skip result<br><b>WASD / Arrows</b> &nbsp; Move &nbsp; <b>Shift</b> &nbsp; Sprint</p><p><b>Offense</b> &nbsp; Throw with 1 / 2 / 3 or 4 (released center) before crossing the blue line. Hold Shift for a lob. Space to juke or spring off a wall, Q to truck.</p><p><b>Defense</b> &nbsp; 4 sets line depth. B sends the lineman at any time. Crossing the line also starts a blitz. E switches defenders. Space dives.</p><p><b>F</b> &nbsp; Spend full heat for a speed and contact boost. &nbsp; <b>C</b> &nbsp; Auto or wide camera &nbsp; <b>Esc</b> &nbsp; Pause</p>" +
+    "</p><p><b>1 / 2 / 3</b> &nbsp; Pick a play. 4 toggles a center route before the snap<br><b>Space</b> &nbsp; Snap or skip result<br><b>WASD / Arrows</b> &nbsp; Move &nbsp; <b>Shift</b> &nbsp; Sprint</p><p><b>Offense</b> &nbsp; Throw with 1 / 2 / 3 or 4 (released center) before crossing the blue line. Hold Shift for a lob. Tap Space as the ring turns gold to catch or swat. Space to juke or spring off a wall, Q to truck.</p><p><b>Defense</b> &nbsp; 4 sets line depth. B sends the lineman at any time. Crossing the line also starts a blitz. E switches defenders. Space dives.</p><p><b>F</b> &nbsp; Spend full heat for a speed and contact boost. &nbsp; <b>C</b> &nbsp; Auto or wide camera &nbsp; <b>Esc</b> &nbsp; Pause</p>" +
     button(paused ? "Resume" : "Back", "back", "primary") +
     (paused ? button("Quit match", "quit") : "") +
     "</div>";
@@ -291,6 +292,8 @@ function hud() {
     p.id,
     g.passed,
     !!g.flight,
+    g.flight?.attempt?.id,
+    g.flight && g.flight.duration - g.flight.age <= CATCH_WINDOW,
     g.attack,
     ...g.score,
   ].join();
@@ -351,23 +354,32 @@ function hud() {
         button("[Space] Snap", "key ")
       : g.phase === "dead"
         ? "Space • Next play"
-        : g.attack
-          ? (!g.blitz && !g.passed && !g.crossed ? "B Blitz &nbsp; " : "") +
-            "E Switch &nbsp; Space Dive &nbsp; Shift Sprint"
-          : g.exchange
-            ? "Exchange • Take control of the back"
-            : !g.passed && !g.crossed && !g.flight
-              ? g
-                  .targets()
-                  .map((p) => p.slot)
-                  .join(" / ") +
-                " Pass · Shift Lob &nbsp; " +
-                (g.carrier !== g.off[0]
-                  ? "Run or pass"
-                  : house && !g.blitz
-                    ? "QB behind line"
-                    : "Scramble open")
-              : "Space Juke &nbsp; Q Truck &nbsp; Shift Sprint";
+        : g.flight && !g.flight.lateral
+          ? g.flight.attempt
+            ? g.flight.timed
+              ? "Timed"
+              : "Early"
+            : (g.attack ? "E Switch · Space Swat" : "Space Catch") +
+              (g.flight.duration - g.flight.age <= CATCH_WINDOW
+                ? " · NOW"
+                : " · Wait for gold")
+          : g.attack
+            ? (!g.blitz && !g.passed && !g.crossed ? "B Blitz &nbsp; " : "") +
+              "E Switch &nbsp; Space Dive &nbsp; Shift Sprint"
+            : g.exchange
+              ? "Exchange • Take control of the back"
+              : !g.passed && !g.crossed && !g.flight
+                ? g
+                    .targets()
+                    .map((p) => p.slot)
+                    .join(" / ") +
+                  " Pass · Shift Lob &nbsp; " +
+                  (g.carrier !== g.off[0]
+                    ? "Run or pass"
+                    : house && !g.blitz
+                      ? "QB behind line"
+                      : "Scramble open")
+                : "Space Juke &nbsp; Q Truck &nbsp; Shift Sprint";
     ui.innerHTML =
       `<section id="score"><div class="side crew ${g.attack ? "" : "possession"}">Crew <strong>${g.score[0]}</strong></div>
       <div class="down"><small>${g.attack ? "DEFENSE" : "OFFENSE"}  /  TO 21</small><div>${["", "1st", "2nd", "3rd", "4th"][g.down]} & ${house ? Math.ceil(LENGTH - g.spot) + " YD" : g.marker === LENGTH ? "Goal" : Math.ceil(g.marker - g.spot)}</div></div>
@@ -528,7 +540,13 @@ function draw(dt) {
       scrimmage.visible =
       ring.visible =
         g.phase === "ready" || g.phase === "live";
-    ring.position.set(u.x, 0.029, u.z);
+    const focus = f && !g.attack ? f.target : u;
+    ring.position.set(focus.x, 0.029, focus.z);
+    ring.material.color.setHex(
+      f && !f.lateral && f.duration - f.age > CATCH_WINDOW
+        ? 0xfff6de
+        : 0xffb421,
+    );
     scrimmage.position.set(0, 0.018, g.spot);
     if (house) marker.visible = false;
     marker.position.set(0, 0.018, g.marker);
@@ -538,7 +556,7 @@ function draw(dt) {
       m.root.visible = true;
       m.root.position.set(
         p.x,
-        p.wall ? Math.sin((p.wall * Math.PI) / 0.4) * 0.83 : 0,
+        p.wall ? Math.sin((p.wall * Math.PI) / 0.4) * 0.83 : p.elevation,
         p.z,
       );
       m.root.rotation.order = "YXZ";
@@ -589,7 +607,9 @@ function draw(dt) {
           ? 2.2 - g.timer + 0.001
           : 0;
       p.receiving =
-        f && (p === f.target || p.playingBall) && f.duration - f.age < 0.28;
+        f &&
+        (p === f.target || p.playingBall || p.swatting) &&
+        f.duration - f.age < 0.28;
       p.giving =
         g.handoff && g.exchange && g.phase === "live" && p === c
           ? T.MathUtils.smoothstep(g.time, 0, 0.36)
@@ -603,7 +623,17 @@ function draw(dt) {
         (g.phase === "ready" || g.phase === "live");
       if (p.throwing) angle = p.throwAngle;
       if (p.pocket) angle = 0.13 * Math.sin(clock * 2.1);
-      if (p.receiving) angle = Math.atan2(f.x - p.x, f.z - p.z);
+      p.reachTime = p.receiving ? f.duration - f.age : 0;
+      if (!p.secure) p.reachTurn = 0;
+      if (p.receiving) {
+        const toBall = Math.atan2(f.x - p.x, f.z - p.z);
+        const delta = Math.atan2(
+          Math.sin(toBall - angle),
+          Math.cos(toBall - angle),
+        );
+        p.reachTurn = T.MathUtils.clamp(delta, -1.35, 1.35);
+        angle = speed < 1 ? toBall : angle + 0.23 * p.reachTurn;
+      }
       if (p.intercept) angle = Math.PI;
       if (p.hit != null) {
         const wrap = T.MathUtils.smoothstep(p.hit, 0, 0.34);
@@ -652,7 +682,7 @@ function draw(dt) {
           p.slot < (g.release ? 5 : 4)
         )
           showLabel(p, p.slot + " • " + p.name, count++);
-        else if (p === u || (p === c && !f)) showLabel(p, p.name, count++);
+        else if (p === focus || (p === c && !f)) showLabel(p, p.name, count++);
       }
     }
     while (labels.children.length > count) labels.lastChild.remove();
