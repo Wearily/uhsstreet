@@ -27,7 +27,7 @@ test("a first down resets the count and a fourth down stop flips the field", () 
   g.setup();
   g.down = 4;
   g.end("Incomplete");
-  assert.deepEqual([g.attack, g.spot, g.marker], [1, 24, 34]);
+  assert.deepEqual([g.attack, g.spot, g.marker], [1, 44, 54]);
   g.setup();
   assert.equal(g.user.team, 0);
   assert.equal(g.carrier.team, 1);
@@ -50,14 +50,14 @@ test("contact near the goal line leaves a playable snap, safeties and touchdowns
   g.setup();
   assert.equal(g.attack, 1);
   assert.deepEqual(g.score, [0, 2]);
-  g.end("", 40);
+  g.end("", 60);
   assert.deepEqual(g.score, [0, 9]);
   assert.equal(g.attack, 0);
 });
 test("wall cut redirects momentum and consumes energy", () => {
   const g = new Match();
   g.action(" ");
-  g.user.x = 9.5;
+  g.user.x = 16.5;
   g.action(" ");
   assert.ok(g.user.wall && g.user.vx < 0 && g.user.energy < 1);
 });
@@ -78,7 +78,7 @@ test("seeded matches finish with legal scores, coordinates and possession", () =
         g.step(1 / 90, 0, g.attack ? 0 : i % 4 === 0 || g.passed ? 1 : 0, true);
         if (j % 30 === 0) {
           assert.ok(
-            g.all.every((p) => Math.abs(p.x) <= 10 && Number.isFinite(p.z)),
+            g.all.every((p) => Math.abs(p.x) <= 17 && Number.isFinite(p.z)),
           );
           assert.equal(g.user.team, 0);
         }
@@ -89,4 +89,51 @@ test("seeded matches finish with legal scores, coordinates and possession", () =
     assert.equal(g.phase, "over");
     assert.ok(Math.max(...g.score) >= 21);
   }
+});
+
+test("equal skill, lighter runner plants and accelerates sooner", () => {
+  const sample = (weight) => {
+    const g = new Match();
+    g.user.weight = weight;
+    g.action(" ");
+    for (let i = 0; i < 10; i++) g.step(1 / 90, 0, 1);
+    const start = g.user.vz;
+    g.user.vz = 6;
+    for (let i = 0; i < 10; i++) g.step(1 / 90, 1, 0);
+    return [start, g.user.vx];
+  };
+  const light = sample(130),
+    heavy = sample(175);
+  assert.ok(light[0] > heavy[0] && light[1] > heavy[1]);
+});
+test("longer reach can complete the same off-target throw", () => {
+  const sample = (height) => {
+    const g = new Match(lineup, () => 0.5);
+    g.action(" ");
+    g.action("1");
+    const r = g.flight.target;
+    r.height = height;
+    g.flight.tx = r.x + 1.8;
+    g.flight.tz = r.z;
+    g.flight.age = g.flight.duration;
+    g.step(1 / 90);
+    return g.carrier === r;
+  };
+  assert.equal(sample(65), false);
+  assert.equal(sample(73), true);
+});
+test("a moving heavier ball carrier carries more momentum through a tackle", () => {
+  const slide = (weight) => {
+    const g = new Match(lineup, () => 0.99);
+    g.action(" ");
+    g.user.weight = weight;
+    g.user.vz = 6;
+    const d = g.def[4];
+    d.z = g.user.z + 0.9;
+    d.vz = -3;
+    g.step(1 / 90, 0, 1);
+    assert.equal(g.phase, "dead");
+    return g.carrier.slideZ;
+  };
+  assert.ok(slide(175) > slide(130));
 });
