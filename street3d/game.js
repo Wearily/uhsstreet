@@ -133,6 +133,7 @@ function mkPlayer(team, i, role, x, y) {
 }
 
 function setupPlay(preview) {
+  G.fall = null;
   const off = G.offense, def = 1 - off, L = G.los;
   G.players = []; G.R = {};
   const offPos = { QB: [L - 4, MID_Y], WR1: [L - 0.8, 5], WR2: [L - 0.8, 31], RB: [L - 6.5, MID_Y + 2.5], C: [L - 0.9, MID_Y] };
@@ -205,6 +206,20 @@ function goTo(p, tx, ty, mult = 1) {
   if (d < 0.15) { p.dvx = 0; p.dvy = 0; return; }
   const s = speedOf(p, mult) * Math.min(1, d / 0.8);
   p.dvx = dx / d * s; p.dvy = dy / d * s;
+}
+// Run THROUGH the catch point, timed to the ball's arrival, instead of stopping on the spot.
+function catchRun(p) {
+  const b = G.ball;
+  const dx = b.tx - p.x, dy = b.ty - p.y, d = Math.hypot(dx, dy);
+  const left = Math.max(0.05, (1 - Math.min(1, b.t || 0)) * (b.T || 0.5));
+  const sp = Math.hypot(p.vx, p.vy);
+  if (d < 0.9) {
+    // at the spot: keep running the way we were going (or downfield if standing)
+    if (sp > 1.5) steerDir(p, p.vx, p.vy, 0.92); else steerDir(p, attackDir(p.team), 0, 0.92);
+    return;
+  }
+  const need = d / left, top = speedOf(p, 1.05);
+  steerDir(p, dx, dy, clamp(need / Math.max(0.1, top), 0.72, 1.05));
 }
 function steerDir(p, dx, dy, mult = 1) {
   const d = Math.hypot(dx, dy);
@@ -323,7 +338,7 @@ function launch(b, x, y, z, tx, ty, T) {
 // behind the line can still throw it forward. That makes the double pass possible.
 function canThrow(h) {
   const b = G.ball;
-  return !!h && b.state === 'held' && b.holder === h && h.team === G.offense && !b.fwdPass && h.x <= G.los + 0.5 && mode() !== 'handoff';
+  return !!h && !G.fall && h.stun <= 0 && b.state === 'held' && b.holder === h && h.team === G.offense && !b.fwdPass && h.x <= G.los + 0.5 && mode() !== 'handoff';
 }
 function pitchTarget(h) {
   let best = null, bd = 99;
@@ -358,6 +373,7 @@ function throwBall(qb, r, lateral = false) {
 
 function secure(p, isPick) {
   const b = G.ball;
+  b.caughtAt = G.liveT;
   Object.assign(b, { state: 'held', holder: p, z: 0.9 });
   if (isPick) {
     p.dive = 0; p.stun = 0;
@@ -392,7 +408,7 @@ function flyBall(dt) {
       const flat = Math.hypot(b.vx, b.vy);
       if (mine) {
         let nd = 99; for (const o of G.players) if (o.team !== p.team && o.stun <= 0) nd = Math.min(nd, dist(o, p));
-        let pc = 0.62 + p.d.hands / 260 - (nd < 1.5 ? (1.5 - nd) * 0.28 : 0) - Math.max(0, flat - 24) * 0.02 - (isTarget ? 0 : 0.2) - (b.z > 2.3 ? 0.1 : 0);
+        let pc = 0.7 + p.d.hands / 300 - (nd < 1.5 ? (1.5 - nd) * 0.28 : 0) - Math.max(0, flat - 24) * 0.02 - (isTarget ? 0 : 0.2) - (b.z > 2.3 ? 0.1 : 0);
         if (G.fire[p.team] > 0) pc += 0.1;
         if (b.backward && isTarget) pc = Math.max(pc, 0.9 + p.d.hands / 1000);
         if (Math.random() < pc) { secure(p, false); return; }
@@ -539,14 +555,14 @@ function offAI(p, m, dt) {
       if (m === 'pocket') qbAI(p, dt);
       else if (m === 'handoff') goTo(p, R.RB.x, R.RB.y, 1.15);
       else if (b.state === 'held' && b.holder !== p && b.holder.team === p.team && !b.fwdPass && b.holder.x <= G.los + 0.5) goTo(p, Math.max(G.los + 12, p.x), p.y, 0.95);
-      else if (m === 'air' && b.target === p) goTo(p, b.tx, b.ty, 1);
+      else if (m === 'air' && b.target === p) catchRun(p);
       else { p.dvx *= 0.9; p.dvy *= 0.9; }
       return;
     case 'C':
       blockFor(p, m === 'handoff' ? R.RB : R.QB);
       return;
     default:
-      if (m === 'air' && b.target === p) { goTo(p, b.tx, b.ty, 1); return; }
+      if (m === 'air' && b.target === p) { catchRun(p); return; }
       if (m === 'handoff' && p.role !== 'RB' && p.routeIdx >= p.route.length) { blockFor(p, R.RB); return; }
       runRoute(p, m === 'handoff' && p.role === 'RB' ? 0.6 : 0.92);
   }
@@ -609,8 +625,15 @@ function userInput() {
   const ix = sf * fx - sx * fy, iy = sf * fy + sx * fx;
   const iy0 = iy;
   const sprint = k('ShiftLeft', 'ShiftRight');
-  if (sx || sf) steerDir(p, ix, iy, sprint ? 1.05 : 0.88);
-  else { p.dvx = 0; p.dvy = 0; }
+  const bb = G.ball;
+  if (bb.state === 'air' && bb.target === p) {
+    // ball is coming to you: auto-run through the catch; your steering nudges the route
+    catchRun(p);
+    if (sx || sf) { const s0 = Math.hypot(p.dvx, p.dvy), n = Math.hypot(ix, iy); p.dvx = p.dvx * 0.6 + ix / n * s0 * 0.4; p.dvy = p.dvy * 0.6 + iy / n * s0 * 0.4; }
+  } else if (sx || sf) steerDir(p, ix, iy, sprint ? 1.05 : 0.88);
+  else if (bb.state === 'held' && bb.holder === p && bb.caughtAt !== undefined && G.liveT - bb.caughtAt < 0.9 && Math.hypot(p.vx, p.vy) > 1.5) {
+    steerDir(p, p.vx, p.vy, 0.92);   // carry momentum out of the catch
+  } else { p.dvx = 0; p.dvy = 0; }
 
   const m = mode();
   const holderTeam = b.state === 'held' ? b.holder.team : G.offense;
@@ -622,7 +645,7 @@ function userInput() {
     if (want && want !== p) throwBall(p, want);
   }
   // pitch: toss it back to the nearest trailing teammate (any time, any spot)
-  if (hit('KeyG') && b.state === 'held' && b.holder === p && m !== 'handoff') {
+  if (hit('KeyG') && !G.fall && p.stun <= 0 && b.state === 'held' && b.holder === p && m !== 'handoff') {
     const t = pitchTarget(p);
     if (t) throwBall(p, t, true);
   }
@@ -682,7 +705,7 @@ function updateLive(dt) {
 
   // physics
   for (const p of G.players) {
-    if (p.stun > 0) { p.vx *= 0.85; p.vy *= 0.85; }
+    if (p.stun > 0) { const f = Math.exp(-(p.downed ? 2.6 : 4.5) * dt); p.vx *= f; p.vy *= f; }
     else if (p.dive > 0) {
       p.dive -= dt;
       p.vx = Math.cos(p.face) * 10; p.vy = Math.sin(p.face) * 10;
@@ -753,6 +776,21 @@ function updateLive(dt) {
     }
   }
 
+  // a carrier who's been wrapped up is falling: forward progress counts until he's down
+  if (G.fall) {
+    const F = G.fall, h = F.h, dir = attackDir(h.team);
+    F.t -= dt;
+    if (dir > 0 && h.x >= GOAL_X) { G.fall = null; popup(h.x, h.y, 'REACHES IT!', '#ffd23f'); return endPlay({ kind: 'td', team: h.team, who: h }); }
+    if (dir < 0 && h.x <= EZ) { G.fall = null; popup(h.x, h.y, 'REACHES IT!', '#ffd23f'); return endPlay({ kind: 'td', team: h.team, who: h }); }
+    if (F.t <= 0 || Math.hypot(h.vx, h.vy) < 0.6) {
+      G.fall = null;
+      const extra = (h.x - F.x0) * dir;
+      if (extra >= 1.5) popup(h.x, h.y, '+' + Math.round(extra) + ' FALLING FORWARD', '#fff');
+      return endPlay({ kind: 'tackle', team: h.team, x: h.x, who: h, by: F.o, sack: F.sack });
+    }
+    return;
+  }
+
   // scoring + tackles
   if (b.state === 'held') {
     const h = b.holder, dir = attackDir(h.team);
@@ -773,13 +811,27 @@ function updateLive(dt) {
       if (mode() === 'pocket') c += 0.2;
       c += (o.team !== G.user ? 1 : -1) * DIFFS[G.diff].tackle;
       c = clamp(c, 0.08, 0.96);
+      // momentum of the two bodies (mass grows with power)
+      const mh = 1 + h.d.power / 100, mo = 1 + o.d.power / 100 + (o.dive > 0 ? 0.25 : 0);
+      const cvx = (mh * h.vx + mo * o.vx) / (mh + mo), cvy = (mh * h.vy + mo * o.vy) / (mh + mo);
+      const closing = Math.hypot(h.vx - o.vx, h.vy - o.vy);
       if (Math.random() < c) {
+        const sack = mode() === 'pocket' || (h.role === 'QB' && h.x < G.los);
         h.stun = 9; h.downed = true; o.dive = 0; o.stun = 9; o.downed = true;
-        fxEvent('tackle', h.x, h.y, { power: clamp(Math.hypot(h.vx, h.vy) / 7, 0.6, 1.4) });
-        if (Math.hypot(h.vx, h.vy) > 6) { SFX.bigHit(); audio.crowd.cheer(1.2); } else SFX.tackle(Math.hypot(h.vx, h.vy) / 6);
-        G.shake = 0.35; G.slow = Math.hypot(h.vx, h.vy) > 6 ? 0.7 : 0.35; G.hitAt = { x: h.x, y: h.y };
-        return endPlay({ kind: 'tackle', team: h.team, x: h.x, who: h, by: o, sack: mode() === 'pocket' || (h.role === 'QB' && h.x < G.los) });
+        // both go down together along the shared momentum; a runner keeps a little lean forward
+        h.vx = cvx * 1.15 + dir * 0.6; h.vy = cvy * 1.15; o.vx = cvx * 0.95; o.vy = cvy * 0.95;
+        h.face = Math.atan2(h.vy, h.vx) || h.face; o.face = Math.atan2(o.vy, o.vx) || o.face;
+        fxEvent('tackle', h.x, h.y, { power: clamp(closing / 9, 0.6, 1.5) });
+        if (closing > 9) { SFX.bigHit(); audio.crowd.cheer(1.2); popup(h.x, h.y, 'BIG HIT!', '#ff5a5f'); } else SFX.tackle(closing / 8);
+        G.shake = clamp(closing / 28, 0.2, 0.5); G.slow = closing > 9 ? 0.7 : 0.3; G.hitAt = { x: h.x, y: h.y };
+        G.fall = { h, o, t: 0.9, x0: h.x, sack };
+        return;
       }
+      // broken tackle: the hit still costs the runner speed, the defender bounces off
+      const keep = mh / (mh + mo * 0.6);
+      h.vx = h.vx * keep + cvx * (1 - keep) * 0.3; h.vy = h.vy * keep + cvy * (1 - keep) * 0.3;
+      const ax = o.x - h.x, ay = o.y - h.y, an = Math.hypot(ax, ay) || 1;
+      o.vx = ax / an * (2 + closing * 0.35); o.vy = ay / an * (2 + closing * 0.35);
       o.stun = 0.9; o.downed = o.dive > 0; o.tackleCD = 1.4; o.dive = 0;
       addHype(h.team, 12); thud(0.2);
       popup(h.x, h.y, 'BROKE IT!', '#ffd23f'); fxEvent('tackle', o.x, o.y, { power: 0.5 });
@@ -903,7 +955,7 @@ function update(dt) {
   if (G.screen === 'live') { updateLive(dt); return; }
   if (G.screen === 'dead') {
     G.deadT += dt;
-    for (const p of G.players) { p.vx *= 0.9; p.vy *= 0.9; p.x += p.vx * dt; p.y += p.vy * dt; }
+    for (const p of G.players) { const f = Math.exp(-(p.downed ? 2.6 : 3.2) * dt); p.vx *= f; p.vy *= f; p.x += p.vx * dt; p.y += p.vy * dt; p.x = clamp(p.x, 0.4, FIELD_LEN - 0.4); p.y = clamp(p.y, 0.4, FIELD_W - 0.4); }
     if (G.deadT > (G.celeb ? 4 : 2.2) || (G.deadT > 0.6 && hit('Enter', 'Space'))) applyNext();
   }
 }
