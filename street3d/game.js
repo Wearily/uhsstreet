@@ -5,6 +5,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { createFX } from './fx.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
@@ -109,7 +110,7 @@ const G = {
   clock: GAME_TIME, suddenDeath: false, players: [], R: {}, ball: null, ctrl: null,
   offPlay: OFF_PLAYS[0], defPlay: DEF_PLAYS[0], menuSel: 0, hype: [0, 0], fire: [0, 0],
   liveT: 0, deadT: 0, next: null, banner: null, popups: [], camX: 0, camY: MID_Y - VIEW_H / 2,
-  shake: 0, paused: false, qbThink: 2, lastHolderTeam: 0, presnapT: 0, stats: null, t: 0,
+  shake: 0, slow: 0, hitAt: null, paused: false, qbThink: 2, lastHolderTeam: 0, presnapT: 0, stats: null, t: 0,
 };
 
 function newGame() {
@@ -136,7 +137,7 @@ function mkPlayer(team, i, role, x, y) {
     face: team === G.offense ? 0 : Math.PI,
     maxSpeed: (lineman ? 5.6 : 6.2) + d.speed * 0.032,
     route: null, routeIdx: 0, contDir: null, job: null,
-    stun: 0, downed: false, dive: 0, juke: 0, jukeSide: 0, jukeCD: 0,
+    stun: 0, downed: false, dive: 0, juke: 0, jukeSide: 0, jukeCD: 0, stiff: 0, stiffCD: 0,
     blockedBy: null, blocking: null, blockT: 0, shed: 0, tackleCD: 0, blockTarget: null,
     anim: Math.random() * 6, scramble: false,
   };
@@ -185,6 +186,7 @@ function activateFire(team) {
   if (G.hype[team] < 100 || G.fire[team] > 0) return;
   G.hype[team] = 0; G.fire[team] = 3;
   SFX.fire();
+  for (const p of G.players) if (p.team === team) fxEvent('fire', p.x, p.y, { power: 0.5 });
   setBanner('ON FIRE!', TEAMS[team].name + ' for 3 plays', TEAMS[team].color);
 }
 
@@ -198,6 +200,7 @@ function hike() {
 // ---------- messages ----------
 function setBanner(text, sub, color) { G.banner = { text, sub, color: color || '#ffd23f', t: 0 }; }
 function popup(x, y, text, color) { G.popups.push({ x, y, text, color: color || '#fff', t: 0 }); }
+function fxEvent(kind, x, y, opts) { (G.fxq || (G.fxq = [])).push({ kind, x, y, opts }); }
 function addHype(team, n) { G.hype[team] = clamp(G.hype[team] + n, 0, 100); }
 
 // ---------- movement ----------
@@ -225,9 +228,30 @@ function juke(p, side) {
   if (p.jukeCD > 0 || p.stun > 0) return;
   p.juke = 0.3; p.jukeCD = 0.95;
   p.jukeSide = side || (Math.random() < 0.5 ? -1 : 1);
-  SFX.juke();
+  SFX.juke(); fxEvent('juke', p.x, p.y, { dx: attackDir(p.team) * 0.4, dz: -p.jukeSide, side: p.jukeSide });
   const near = G.players.some(o => o.team !== p.team && o.stun <= 0 && dist(o, p) < 2.8);
   if (near) { addHype(p.team, 5); popup(p.x, p.y, 'JUKE!', '#7cf'); }
+}
+
+function stiffArm(p) {
+  if (p.stiffCD > 0 || p.stun > 0) return;
+  p.stiff = 0.45; p.stiffCD = 1.4;
+  tone(160, 0.12, 'square', 0.06, -60);
+  const dir = attackDir(p.team);
+  let best = null, bd = 1.9;
+  for (const o of G.players) {
+    if (o.team === p.team || o.stun > 0) continue;
+    const d = dist(o, p);
+    if (d < bd && (o.x - p.x) * dir > -0.8) { bd = d; best = o; }
+  }
+  if (!best) return;
+  const c = clamp(0.55 + (p.d.power - best.d.tackle) / 120 + (G.fire[p.team] > 0 ? 0.2 : 0), 0.15, 0.9);
+  if (Math.random() < c) {
+    best.stun = 1.3; best.downed = true; best.tackleCD = 1.6; best.dive = 0;
+    best.vx = (best.x - p.x) * 4; best.vy = (best.y - p.y) * 4;
+    addHype(p.team, 12); thud(0.3); G.shake = 0.2; G.slow = 0.35;
+    popup(p.x, p.y, 'STIFF ARM!', '#ff8a3d'); fxEvent('tackle', best.x, best.y, { power: 0.6 });
+  }
 }
 
 function dive(p) {
@@ -295,12 +319,12 @@ function resolveCatch() {
   }
   if (catcher) {
     Object.assign(b, { state: 'held', holder: catcher, z: 0.8 });
-    SFX.catch(); addHype(catcher.team, 8);
+    SFX.catch(); addHype(catcher.team, 8); fxEvent('catch', catcher.x, catcher.y);
     popup(catcher.x, catcher.y, 'CAUGHT!', '#fff');
   } else if (intercept) {
     Object.assign(b, { state: 'held', holder: intercept, z: 0.8 });
     intercept.dive = 0; intercept.stun = 0;
-    SFX.catch(); SFX.bad(); addHype(intercept.team, 25);
+    SFX.catch(); SFX.bad(); addHype(intercept.team, 25); fxEvent('catch', intercept.x, intercept.y);
     setBanner('PICKED OFF!', intercept.d.name, TEAMS[intercept.team].color);
   } else {
     b.state = 'loose'; b.x = L.x; b.y = L.y; b.z = 0;
@@ -387,7 +411,8 @@ function runnerAI(p) {
   if (p.y > FIELD_W - 3) ay -= (p.y - FIELD_W + 3) * 0.5;
   if (ax * dir < 0.3) ax = dir * 0.3;
   steerDir(p, ax, ay, 0.98);
-  if (closest && cd < 2.2 && (closest.x - p.x) * dir > 0 && p.jukeCD <= 0 && Math.random() < 0.06) {
+  if (closest && cd < 1.7 && (closest.x - p.x) * dir > 0 && p.stiffCD <= 0 && p.d.power > 70 && Math.random() < 0.05) stiffArm(p);
+  else if (closest && cd < 2.2 && (closest.x - p.x) * dir > 0 && p.jukeCD <= 0 && Math.random() < 0.06) {
     juke(p, p.y > closest.y ? 1 : -1);
   }
 }
@@ -504,6 +529,7 @@ function userInput() {
     if (b.state === 'held' && b.holder === p) juke(p, iy || 0);
     else if (p.team !== holderTeam || (b.state === 'air' && p.team !== G.offense)) dive(p);
   }
+  if (hit('KeyF') && b.state === 'held' && b.holder === p) stiffArm(p);
   if (hit('KeyQ', 'KeyE')) switchPlayer();
   if (hit('KeyX')) activateFire(G.user);
 }
@@ -529,6 +555,7 @@ function updateLive(dt) {
 
   for (const p of G.players) {
     p.jukeCD = Math.max(0, p.jukeCD - dt);
+    p.stiffCD = Math.max(0, p.stiffCD - dt); p.stiff = Math.max(0, p.stiff - dt);
     p.tackleCD = Math.max(0, p.tackleCD - dt);
     p.shed = Math.max(0, p.shed - dt);
     if (p.stun > 0) { p.stun -= dt; if (p.stun <= 0) p.downed = false; }
@@ -647,12 +674,13 @@ function updateLive(dt) {
       c = clamp(c, 0.08, 0.96);
       if (Math.random() < c) {
         h.stun = 9; h.downed = true; o.dive = 0; o.stun = 9; o.downed = true;
-        SFX.tackle(); G.shake = 0.35;
+        fxEvent('tackle', h.x, h.y, { power: clamp(Math.hypot(h.vx, h.vy) / 7, 0.6, 1.4) });
+        SFX.tackle(); G.shake = 0.35; G.slow = Math.hypot(h.vx, h.vy) > 6 ? 0.7 : 0.35; G.hitAt = { x: h.x, y: h.y };
         return endPlay({ kind: 'tackle', team: h.team, x: h.x, who: h, by: o, sack: mode() === 'pocket' || (h.role === 'QB' && h.x < G.los) });
       }
       o.stun = 0.9; o.downed = true; o.tackleCD = 1.4; o.dive = 0;
       addHype(h.team, 12); thud(0.2);
-      popup(h.x, h.y, 'BROKE IT!', '#ffd23f');
+      popup(h.x, h.y, 'BROKE IT!', '#ffd23f'); fxEvent('tackle', o.x, o.y, { power: 0.5 });
     }
   }
 }
@@ -668,7 +696,7 @@ function endPlay(r) {
 
   if (r.kind === 'td') {
     G.score[r.team] += TD_POINTS; addHype(r.team, 20);
-    SFX.td(); msg = 'TOUCHDOWN!'; sub = r.who.d.name + ' scores for ' + TEAMS[r.team].name; color = TEAMS[r.team].color;
+    SFX.td(); G.slow = 0.9; fxEvent('td', r.who.x, r.who.y, { colors: [TEAMS[r.team].color, TEAMS[r.team].trim, '#ffd23f'] }); msg = 'TOUCHDOWN!'; sub = r.who.d.name + ' scores for ' + TEAMS[r.team].name; color = TEAMS[r.team].color;
     Object.assign(nx, { offense: 1 - r.team, los: EZ + 12, down: 1, scored: true });
   } else if (r.kind === 'inc') {
     msg = 'INCOMPLETE'; nx.down = G.down + 1;
@@ -761,7 +789,7 @@ function update(dt) {
   if (G.screen === 'dead') {
     G.deadT += dt;
     for (const p of G.players) { p.vx *= 0.9; p.vy *= 0.9; p.x += p.vx * dt; p.y += p.vy * dt; }
-    if (G.deadT > 2.2 || (G.deadT > 0.6 && hit('Enter', 'Space'))) applyNext();
+    if (G.deadT > (G.celeb ? 4 : 2.2) || (G.deadT > 0.6 && hit('Enter', 'Space'))) applyNext();
   }
 }
 
@@ -1392,6 +1420,7 @@ function poseModel(p, m, dt) {
   else if (p.downed) { playClip(m, 'Death01', { once: true, fade: 0.1, speed: 1.5 }); }
   else if (celebrating) playClip(m, G.celeb === p ? 'Dance_Loop' : 'Jump_Loop', { speed: G.celeb === p ? 1.2 : 1 });
   else if (throwing) playClip(m, 'Punch_Cross', { once: true, fade: 0.06, speed: 1.5 });
+  else if (p.stiff > 0) { playClip(m, 'Punch_Jab', { once: true, fade: 0.05, speed: 1.6 }); pitch = 0.1; }
   else if (p.blocking || p.blockedBy) { playClip(m, 'Push_Loop', { speed: 1.3 }); pitch = 0.15; }
   else if (sp < 0.7) playClip(m, G.screen === 'live' && p.role === 'QB' && mode() === 'pocket' ? 'Crouch_Idle_Loop' : 'Idle_Loop');
   else if (sp < 4.6) playClip(m, 'Jog_Fwd_Loop', { speed: clamp(sp / 3.4, 0.6, 1.5) });
@@ -1428,6 +1457,7 @@ ballG.add(mesh(new THREE.BoxGeometry(0.16, 0.02, 0.03), std(0xffffff), 0, 0.125,
 for (const s of [-1, 1]) ballG.add(mesh(new THREE.TorusGeometry(0.105, 0.012, 6, 16), std(0xeeeeee), s * 0.13, 0, 0, false, false).rotateY(Math.PI / 2));
 scene.add(ballG);
 let spin = 0;
+const fx = createFX(scene, THREE);
 
 function syncScene(dt) {
   updateEndzones();
@@ -1466,6 +1496,10 @@ function syncScene(dt) {
     br.flame.scale.set(1, f, 1); br.light.intensity = 26 * f;
   }
   if (G.banner && G.banner.text === 'TOUCHDOWN!' && G.banner.t < 0.05) cheer = 3;
+  if (G.fxq) { for (const e of G.fxq) fx.burst(e.x, e.y, e.kind, e.opts); G.fxq.length = 0; }
+  const hb = b && b.state === 'held' && G.screen === 'live' ? b.holder : null;
+  fx.trail(hb ? hb.x : 0, 1.0, hb ? hb.y : 0, !!hb && G.fire[hb.team] > 0);
+  fx.update(dt);
   updateCrowd(dt);
 }
 
@@ -1482,6 +1516,11 @@ function updateCamera3(dt) {
   } else if (G.screen === 'playcall' || G.screen === 'presnap') {
     wantPos.set(G.los - 17.5, 10.5, MID_Y);
     wantLook.set(G.los + 4, 0.5, MID_Y);
+  } else if (G.screen === 'dead' && G.celeb) {
+    const c = G.celeb, a = G.deadT * 0.6 + 2.4, dir = attackDir(c.team);
+    wantPos.set(c.x + Math.cos(a) * 6.5 * dir, 2.6, c.y + Math.sin(a) * 6.5);
+    wantLook.set(c.x, 1.3, c.y);
+    k = 1 - Math.pow(0.002, dt);
   } else {
     const b = G.ball;
     let bx = b.x, by = b.y;
@@ -1579,7 +1618,8 @@ function drawOverlay() {
 // ---------- main loop ----------
 let last = performance.now();
 function frame(now) {
-  const dt = Math.min(1 / 30, (now - last) / 1000); last = now;
+  let dt = Math.min(1 / 30, (now - last) / 1000); last = now;
+  if (G.slow > 0) { G.slow -= dt; dt *= 0.28; }
   update(dt);
   syncScene(dt);
   updateCamera3(dt);
