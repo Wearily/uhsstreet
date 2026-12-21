@@ -1,6 +1,16 @@
 import * as T from "three";
-import { athlete, group, pigskin, venue } from "./art.js";
-import { players, lineup, Match, calls, clamp } from "./match.js";
+import { athlete, pigskin } from "./art.js";
+import { west } from "./west.js";
+import {
+  LENGTH,
+  EDGE,
+  WIDE,
+  players,
+  lineup,
+  Match,
+  calls,
+  clamp,
+} from "./match.js";
 const $ = (s) => document.querySelector(s),
   ui = $("main"),
   labels = $("#labels");
@@ -15,11 +25,13 @@ let mode = "home",
   signature = "",
   audio;
 const scene = new T.Scene(),
-  camera = new T.PerspectiveCamera(44, 1, 0.05, 240);
+  camera = new T.PerspectiveCamera(44, 1, 0.05, 700);
 const renderer = new T.WebGLRenderer({
   antialias: true,
   powerPreference: "high-performance",
 });
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = T.PCFShadowMap;
 document.body.prepend(renderer.domElement);
 function resize() {
   camera.aspect = innerWidth / innerHeight;
@@ -81,7 +93,7 @@ function menu() {
   labels.innerHTML = "";
   picked = -1;
   ui.innerHTML =
-    '<section id="home"><header><div class="row"><span class="logo">UHS</span> &nbsp; Street Football</div><div>Rooftop &nbsp; / &nbsp; <b>05 v 05</b></div></header><div id="intro"><small>Pick-up football &nbsp; // &nbsp; Vol. 01</small><h1><span>UHS</span><br>STREET</h1></div><nav>' +
+    '<section id="home"><header><div class="row"><span class="logo">UHS</span> &nbsp; Street Football</div><div>Paul Goode • Field E &nbsp; / &nbsp; <b>05 v 05</b></div></header><div id="intro"><small>Pick-up football &nbsp; // &nbsp; Vol. 01</small><h1><span>UHS</span><br>STREET</h1></div><nav>' +
     button(
       '<div class="row">Quick match <span>➜</span></div>',
       "play",
@@ -91,7 +103,7 @@ function menu() {
     button("How to play", "help") +
     "</nav>" +
     profile() +
-    "<footer>First to 21 &nbsp; <b>///</b> &nbsp; The Yard</footer></section>";
+    "<footer>First to 21 &nbsp; <b>///</b> &nbsp; Presidio &nbsp; / &nbsp; San Francisco</footer></section>";
 }
 const attrs = [
   "Long speed",
@@ -282,19 +294,10 @@ function hud() {
             ? "1 / 2 / 3 Pass &nbsp; Shift Sprint &nbsp; Space Juke"
             : "Space Juke &nbsp; Q Truck &nbsp; Shift Sprint";
     ui.innerHTML =
-      '<div class="row" id="score"><b>Crew &nbsp; ' +
-      g.score[0] +
-      '</b><span style="color:coral">' +
-      g.score[1] +
-      " &nbsp; Rivals</span><span>" +
-      (g.attack ? "DEF" : "OFF") +
-      " &nbsp; " +
-      ["", "1st", "2nd", "3rd", "4th"][g.down] +
-      " & " +
-      (g.marker === 40 ? "Goal" : Math.ceil(g.marker - g.spot)) +
-      "</span>" +
-      button("Pause", "pause") +
-      '</div><div id="bottom">' +
+      `<section id="score"><div class="side crew ${g.attack ? "" : "possession"}">Crew <strong>${g.score[0]}</strong></div>
+      <div class="down"><small>${g.attack ? "DEFENSE" : "OFFENSE"}  /  TO 21</small><div>${["", "1st", "2nd", "3rd", "4th"][g.down]} & ${g.marker === LENGTH ? "Goal" : Math.ceil(g.marker - g.spot)}</div></div>
+      <div class="side rivals ${g.attack ? "possession" : ""}"><strong>${g.score[1]}</strong> Rivals</div></section>
+      <div id="pause">${button("II", "pause")}</div><div id="bottom">` +
       info +
       '</div><div id="meter">' +
       p.name +
@@ -307,7 +310,7 @@ function hud() {
   }
 }
 await document.fonts.load("30px Anton");
-venue(scene);
+const site = west(scene);
 let ball = pigskin(scene);
 const cache = new Map();
 function model(id, away) {
@@ -317,7 +320,7 @@ function model(id, away) {
 }
 function line(color) {
   let m = new T.Mesh(
-    new T.PlaneGeometry(20, 0.115),
+    new T.PlaneGeometry(EDGE * 2, 0.115),
     new T.MeshBasicMaterial({ color }),
   );
   scene.add(m);
@@ -354,18 +357,18 @@ function preview(g) {
     let points = [[p.x, p.z]];
     if (i < 2) points.push([p.x, p.z + 4]);
     points.push([
-      i === 2 ? 8 : side * [1, 8, -9][g.call],
+      i === 2 ? WIDE : side * [1, WIDE, -WIDE][g.call],
       g.spot + (i === 2 ? 5 : g.call === 2 ? 9 : 24),
     ]);
     line.geometry.setFromPoints(
-      points.map(([x, z]) => new T.Vector3(x, 0.03, Math.min(z, 44))),
+      points.map(([x, z]) => new T.Vector3(x, 0.03, Math.min(z, LENGTH + 2))),
     );
     line.computeLineDistances();
   }
 }
 function follow(m) {
   m.chest.add(ball);
-  ball.position.set(-0.298, 0.314, 0.29);
+  ball.position.set(0, 0, 0);
   ball.rotation.set(0.55, -0.25, -0.4);
 }
 function showLabel(p, content, index) {
@@ -373,7 +376,7 @@ function showLabel(p, content, index) {
     labels.children[index] ||
     labels.appendChild(document.createElement("span"));
   tag.textContent = content;
-  point.set(p.x, 2.3, p.z).project(camera);
+  point.set(p.x, p.slot === 0 ? 2.15 : 1.85, p.z).project(camera);
   tag.style.left = (point.x + 1) * 50 + "%";
   tag.style.top = (1 - point.y) * 50 + "%";
 }
@@ -387,12 +390,12 @@ function draw() {
     let offset = mode === "teams" ? 0.495 : 0.417;
     m.root.visible = true;
     m.root.rotation.z = 0;
-    m.root.position.set(0, 0, 7);
-    m.root.rotation.y = -0.38;
-    m.pose(clock * 1.8, { vx: 0, vz: 0 }, true, true);
+    m.root.position.set(0, 0, 32);
+    m.root.rotation.y = -0.74;
+    m.pose(clock, { vx: 0, vz: 0 }, true, true);
     follow(m);
-    camera.position.set(0, 1.04, 7 + Math.max(3.18, 2.55 / camera.aspect));
-    camera.lookAt(0, 1.04, 7);
+    camera.position.set(-0.9, 0.57, 32 + Math.max(2.94, 2.55 / camera.aspect));
+    camera.lookAt(0, 0.96, 32);
     camera.setViewOffset(
       innerWidth,
       innerHeight,
@@ -414,13 +417,18 @@ function draw() {
       z = f ? T.MathUtils.lerp(f.z, f.tz, goal) : c.z;
     let focus = g.off[0].team ? -1 : 1;
     let wide = clamp(1.6 / camera.aspect, 1, 2);
-    let dist = (g.passed && !f ? 10 : 14) * wide;
-    let lead = focus < 0 && !g.passed ? 7 : 0;
-    let target = new T.Vector3(x * 0.66, dist * 0.64, z + lead - focus * dist);
+    let dist = (g.passed && !f ? 14 : 20) * wide;
+    let lead = focus < 0 && !g.passed ? 8 : 0;
+    let target = new T.Vector3(x * 0.66, dist * 0.55, z + lead - focus * dist);
     if (g.phase === "ready" || camera.position.distanceTo(target) > 30)
       camera.position.copy(target);
     else camera.position.lerp(target, 0.13);
-    camera.lookAt(x * 0.69, 0.3, z + lead + focus * 4);
+    camera.lookAt(x * 0.69, 0.3, z + lead + focus * 6);
+    if (g.phase === "dead" && g.note.includes("Touchdown")) {
+      const side = x > 0 ? -1 : 1;
+      camera.position.set(x + side * 3.6, 0.72, z + 2.6);
+      camera.lookAt(x, 1.05, z);
+    }
     camera.updateMatrixWorld();
     ring.position.set(u.x, 0.029, u.z);
     scrimmage.position.set(0, 0.018, g.spot);
@@ -448,7 +456,9 @@ function draw() {
             Math.sin(angle - m.root.rotation.y),
             Math.cos(angle - m.root.rotation.y),
           ) * 0.3;
-      m.pose(clock * 14 + p.id, p, p === c && !f, false, g.phase === "ready");
+      p.celebrate =
+        g.phase === "dead" && g.note.includes("Touchdown") && p === c;
+      m.pose(clock, p, p === c && !f, false, g.phase === "ready");
       if (!f && p === c) follow(m);
       if (g.phase === "live" || g.phase === "ready") {
         if (
@@ -468,7 +478,8 @@ function draw() {
       scene.add(ball);
       ball.position.set(
         x,
-        1.5 + 4.905 * f.duration ** 2 * goal * (1 - goal),
+        T.MathUtils.lerp(f.release, f.arrival, goal) +
+          5.364 * f.duration ** 2 * goal * (1 - goal),
         z,
       );
       ball.rotation.set(clock * 13, 0, 0);
@@ -476,6 +487,7 @@ function draw() {
     } else ball.scale.setScalar(1);
     if (mode === "play") hud();
   }
+  site.update(0, clock);
   renderer.render(scene, camera);
 }
 menu();

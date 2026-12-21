@@ -3,6 +3,7 @@ import fs from "node:fs";
 const result = await build({
   entryPoints: ["main.js"],
   bundle: true,
+  loader: { ".glb": "binary" },
   format: "esm",
   write: false,
   minify: true,

@@ -43,7 +43,8 @@ export function buildVenue(scene, THREE, opts = {}) {
   // ---- pitch layout (see header) ----
   const GLX = L + 3, WGX = GLX - 110, HX = (GLX + WGX) / 2;       // east / west goal lines, halfway
   const PZ0 = MZ - 30, PZ1 = MZ + 30;                              // touchlines
-  const TX0 = WGX - 6, TX1 = GLX + 7, TZ0 = PZ0 - 6, TZ1 = PZ1 + 6; // turf edge = fence line
+  // Optional extra turf west of the full-size pitch for the side field.
+  const TX0 = WGX - 6 - (opts.westExtension || 0), TX1 = GLX + 7, TZ0 = PZ0 - 6, TZ1 = PZ1 + 6; // turf edge = fence line
   const CX0 = TX0 - 8, CX1 = TX1 + 9, CZ0 = TZ0 - 8, CZ1 = TZ1 + 8; // painted ground canvas (turf + path + verge)
 
   const prev = { fog: scene.fog, background: scene.background, environment: scene.environment, envI: scene.environmentIntensity };
@@ -419,7 +420,7 @@ export function buildVenue(scene, THREE, opts = {}) {
     shape.moveTo(CX0, -CZ0); shape.lineTo(CX1, -CZ0); shape.lineTo(CX1, -CZ1); shape.lineTo(CX0, -CZ1); shape.closePath();
     const hole = new THREE.Path(), e = 0.04;
     hole.moveTo(e, -e); hole.lineTo(e, -FW + e); hole.lineTo(L - e, -FW + e); hole.lineTo(L - e, -e); hole.closePath();
-    shape.holes.push(hole);
+    if (!opts.westExtension) shape.holes.push(hole);
     const gg = new THREE.ShapeGeometry(shape);
     const P = gg.attributes.position, U = gg.attributes.uv;
     for (let i = 0; i < P.count; i++) U.setXY(i, (P.getX(i) - CX0) / (CX1 - CX0), 1 - (-P.getY(i) - CZ0) / (CZ1 - CZ0));
@@ -556,8 +557,9 @@ export function buildVenue(scene, THREE, opts = {}) {
     tube(B.metal, [x0, h, z0], [x1, h, z1], 0.035, BLACK); tube(B.metal, [x0, 0.08, z0], [x1, 0.08, z1], 0.025, BLACK);
   }
   // north + south runs with gate gaps, west + east ends
-  fence(TX0, TZ0, 30, TZ0); fence(34, TZ0, TX1, TZ0);
-  fence(TX0, TZ1, 44, TZ1); fence(48, TZ1, TX1, TZ1);
+  const endFenceStart = TX0 + (opts.westExtension || 0);
+  fence(endFenceStart, TZ0, 30, TZ0); fence(34, TZ0, TX1, TZ0);
+  fence(endFenceStart, TZ1, 44, TZ1); fence(48, TZ1, TX1, TZ1);
   fence(TX0, TZ0, TX0, TZ1); fence(TX1, TZ0, TX1, TZ1);
   // open gate leaves
   for (const [gx, gz, a] of [[30, TZ0, 2.2], [34, TZ0, 0.9], [44, TZ1, -2.3], [48, TZ1, -0.8]]) frame(gx, 0, gz, a, () => { fence(0, 0, 1.9, 0, F_H - 0.1); });
@@ -656,6 +658,15 @@ export function buildVenue(scene, THREE, opts = {}) {
   function coneStack(x, z) { for (let k = 0; k < 6; k++) B.prop.add(UNIT.cone, M(x, 0.16 + k * 0.045, z, 0, 0, 0, 0.13, 0.32, 0.13), k % 2 ? 0xff6a1a : 0xff8a3a); boxB(B.prop, x, 0.012, z, 0.34, 0.024, 0.34, 0xe85a10); }
   function bin(x, z, col) { B.prop.add(UNIT.taper, M(x, 0.55, z, Math.PI, 0, 0, 0.36, 1.1, 0.36), col); cylB(B.prop, x, 1.12, z, 0.37, 0.06, 0x23262a); }
 
+  if (opts.westExtension) {
+    const center = TX0 + opts.westExtension / 2;
+    for (const side of [-1, 1]) {
+      for (const distance of [-16, 0, 16]) {
+        bleacher(center + 18.6 * side, MZ + distance, -side * Math.PI / 2, 10, 3, 0.78);
+      }
+      tent(center + 19 * side, MZ + 8 * side, -side * Math.PI / 2, side === 1 ? RED : 0x164b63, true);
+    }
+  }
   // ---- north sideline: three portable bleachers + standing fans
   const NB_Z = -6.4;
   bleacher(12, NB_Z, 0, 9, 4, 0.9); bleacher(34, NB_Z, 0, 9, 4, 0.95); bleacher(57, NB_Z, 0, 9, 4, 0.9);
@@ -892,6 +903,7 @@ export function buildVenue(scene, THREE, opts = {}) {
   const inRect = (x, z, m) => x > CX0 - m && x < CX1 + m && z > CZ0 - m && z < CZ1 + m;
   const cleared = (x, z) => CLEAR.some(([cx, cz, r]) => (x - cx) ** 2 + (z - cz) ** 2 < r * r);
   function plant(kind, x, z, sc, minD) {
+    if (opts.westExtension && inRect(x, z, 0)) return false;
     for (const t of allTrees) if ((t.x - x) ** 2 + (t.z - z) ** 2 < (minD + t.minD) ** 2 * 0.25) return false;
     // keep the play area in the sun: shrink (or drop) anything whose shadow would reach onto it
     let h = TREE_H[kind] * sc;

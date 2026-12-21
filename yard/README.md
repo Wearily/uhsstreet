@@ -1,6 +1,8 @@
-# UHS Street • The Yard
+# UHS Street • Paul Goode Field E
 
-An original five-on-five rooftop football game for one keyboard player against the CPU. The first team to 21 wins. A touchdown earns seven points, a safety earns two, and four downs give you ten yards to earn a new set. Interceptions end the play at the catch spot. Each play has a 16-second limit.
+An original five-on-five street football game for one keyboard player against the CPU. The first team to 21 wins. A touchdown earns seven points, a safety earns two, and four downs give you ten yards to earn a new set. Interceptions end the play at the catch spot. Each play has a 16-second limit.
+
+The new field is a stylized interpretation of the west side field in San Francisco’s Presidio. It uses a 60 × 34 yard playing area and two five-yard end zones. These are gameplay dimensions. The bleachers, barriers, paint and branding are artistic choices.
 
 ## Play
 
@@ -26,6 +28,7 @@ The lime ring marks your player. The yellow line marks the next first down. Stee
 Use Node 22.12+ and npm. Run `npm ci`, `npm test`, and `npm run build` from this folder. The build regenerates index.html from template.html and the modules. Run `npm start` to rebuild and serve.
 
 - **players.json** holds all 15 rows from the ratings sheet. The order determines jersey numbers. Keep this file and the bundle private unless you intend to publish the roster and measurements.
-- **art.js** builds the venue and jointed athletes. Height scales the rig. Weight relative to height changes width and depth. Faces, skin tones, hair and accessories are generic placeholders assigned by roster index. The separate head group in athlete() is the attachment point for custom portraits or meshes.
-- **match.js** advances gameplay at 90 steps per second. The field uses yards, with goal lines at 0 and 40. Ratings drive acceleration, speed, route cuts, throwing, hands, coverage, stamina, blocks and tackle rolls. Contact uses simplified momentum and probabilistic outcomes.
+- **west.js** places the playable turf on a westward extension of the shared Paul Goode scene. The main pitch remains alongside it.
+- **art.js** and **jersey.js** dress the animated athlete from the repository’s [CC0 Quaternius asset](../street3d/assets/CREDITS.txt). Height scales the rig. Weight relative to height changes width and depth. Faces, skin tones, hair and accessories are generic placeholders assigned by roster index. The DEF-head bone is the attachment point for custom portraits or meshes.
+- **match.js** advances gameplay at 90 steps per second. The field uses yards, with goal lines at 0 and 60. Ratings drive acceleration, speed, route cuts, throwing, hands, coverage, stamina, blocks and tackle rolls. Height scales pass release, catch radius, tackle reach and leverage. Weight changes acceleration, cutting, blocking and post-contact velocity. Contact combines projected momentum with a rating-based probability of breaking the tackle.
 - **main.js** manages the camera, controls, pose updates and interface. **match.test.js** exercises the simulation without a browser.

@@ -1,7 +1,7 @@
 {
   "name": "yard",
   "version": "1.0.0",
-  "description": "UHS Street rooftop football",
+  "description": "UHS Street at Paul Goode Field E",
   "scripts": {
     "test": "node --test",
     "build": "node build.js",

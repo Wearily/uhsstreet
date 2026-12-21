@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <link rel="icon" href="data:," />
-    <title>UHS Street • The Yard</title>
+    <title>UHS Street • Field E</title>
     <style>
       @font-face {
         font-family: Anton;
@@ -360,11 +360,146 @@
           font-size: 0.68em;
         }
       }
+      #score {
+        top: 3%;
+        padding: 0;
+        gap: 0;
+        display: flex;
+        align-items: center;
+        font: clamp(13px, min(2.65vh, 2.35vw), 28px) Anton;
+        background: none;
+        filter: drop-shadow(0 4px 0 #100e1b77);
+      }
+      #score .side {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        width: 7em;
+        height: 2.42em;
+        padding: 0 0.8em 0 1.2em;
+        border: 3px solid var(--ink);
+        text-shadow: 2px 2px #13101b;
+        background:
+          repeating-linear-gradient(118deg, #0002 0 3px, transparent 3px 7px),
+          linear-gradient(90deg, #136487, #0b2336);
+        clip-path: polygon(0 0, 100% 0, 100% 100%, 12% 100%);
+      }
+      #score strong {
+        font: 1.6em Anton;
+        color: #fff9de;
+        line-height: 1;
+      }
+      #score .rivals {
+        padding: 0 1.2em 0 0.8em;
+        background:
+          repeating-linear-gradient(118deg, #0002 0 3px, transparent 3px 7px),
+          linear-gradient(90deg, #4a0c20, #c82939);
+        clip-path: polygon(0 0, 100% 0, 88% 100%, 0 100%);
+      }
+      #score .possession {
+        border-bottom: 4px solid var(--lime);
+      }
+      #score .down {
+        background: #100e1b;
+        color: var(--paper);
+        min-width: 6em;
+        padding: 0.31em 0.6em;
+        text-align: center;
+        line-height: 1.2;
+        border-top: 3px solid var(--lime);
+        transform: skew(-6deg);
+        margin: 0 -0.21em;
+        z-index: 2;
+      }
+      #score small {
+        display: block;
+        font: 0.68em Barlow;
+        letter-spacing: 0.11em;
+        color: var(--lime);
+      }
+      #score .down div {
+        font-size: 1.08em;
+      }
+      #pause {
+        position: absolute;
+        right: 2%;
+        top: 3%;
+        transform: skew(-8deg);
+      }
+      #pause button {
+        font: 1em Anton;
+        letter-spacing: 0.17em;
+      }
+      #bottom {
+        padding: 0.46em 0.85em;
+        transform: translateX(-50%) skew(-6deg);
+        border-bottom: 3px solid #ef5e32;
+        box-shadow: 5px 4px #100e1b66;
+      }
+      #meter {
+        border-left: 5px solid #39c3e2;
+        transform: skew(-6deg);
+        padding: 0.55em 0.83em;
+        font: 1em Anton;
+        letter-spacing: 0.04em;
+        width: 10.2em;
+      }
+      #meter b {
+        font: 0.84em Barlow;
+        letter-spacing: 0.1em;
+      }
+      meter {
+        height: 0.89em;
+        margin: 0.18em 0;
+      }
+      meter::-webkit-meter-bar {
+        background: #383444;
+        border: none;
+        border-radius: 0;
+      }
+      meter::-webkit-meter-optimum-value {
+        background: repeating-linear-gradient(
+          90deg,
+          var(--lime) 0 10px,
+          #0a0b13 10px 12px
+        );
+      }
+      #heat::-webkit-meter-optimum-value {
+        background: repeating-linear-gradient(
+          90deg,
+          #ff6225 0 10px,
+          #0a0b13 10px 12px
+        );
+      }
+      #labels span {
+        border-bottom: 2px solid #dfff43;
+        transform: translate(-50%, -100%) skew(-7deg);
+      }
+      #profile {
+        bottom: 4%;
+        left: 78%;
+        width: min(32vw, 42vh);
+      }
+      #home footer {
+        right: 52%;
+      }
+      @media (max-aspect-ratio: 6/5) {
+        #meter {
+          bottom: 14%;
+        }
+        #profile {
+          width: 44%;
+          left: 76%;
+        }
+        #score {
+          font-size: 3.3vw;
+        }
+      }
     </style>
   </head>
   <body>
     <div id="labels"></div>
-    <main>Loading the yard…</main>
+    <main>Loading Paul Goode Field E…</main>
     <script type="module" src="main.js"></script>
   </body>
 </html>

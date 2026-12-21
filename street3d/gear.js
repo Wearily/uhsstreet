@@ -465,6 +465,9 @@ export function dressAthlete(THREE, ctx) {
   for (const sd of ['l', 'r']) {
     const s = SIDE[sd], ua = B('upperarm' + sd).p, fa = B('forearm' + sd).p, ha = B('hand' + sd).p;
     const armSet = /upperarm|forearm|shoulder/;
+    if (ctx.streetKit) {
+      band({A:ua,B:fa,t0:0.05,t1:0.86,rings:8,sectors:18,round:0.35,pad:k=>.006+.022*k,set:armSet,rmax:.126,color:k=>k===.75?col.accent:col.team,skin:'upperarm'+sd});
+    }
     // shoulder stripes + sleeve cuff
     band({ A: ua, B: fa, t0: 0.2, t1: 0.29, pad: 0.0065, set: armSet, color: col.accent, skin: 'upperarm' + sd });
     band({ A: ua, B: fa, t0: 0.33, t1: 0.37, pad: 0.0065, set: armSet, color: col.accent2 === col.team ? col.white : col.accent2, skin: 'upperarm' + sd });
@@ -525,6 +528,10 @@ export function dressAthlete(THREE, ctx) {
   for (const sd of ['l', 'r']) {
     const s = SIDE[sd], th = B('thigh' + sd).p, sh = B('shin' + sd).p, ft = B('foot' + sd).p, toe = B('toe' + sd).p;
     const legSet = new RegExp('thigh' + sd + '|shin' + sd);
+    if (ctx.streetKit) {
+      band({A:th,B:sh,t0:0.1,t1:1.08,rings:10,sectors:20,round:.75,pad:k=>.005+.031*k+.004*Math.sin(k*14),set:legSet,rmax:.15,color:k=>k===1?col.accent:col.pants,skin:'thigh'+sd});
+      if(ctx.longPants) band({A:sh,B:ft,t0:-.09,t1:1.08,rings:14,sectors:18,round:.78,pad:k=>.028+.018*k+.004*Math.sin(k*17),set:legSet,rmax:.14,color:k=>mix(col.pants,col.black,.1*Math.sin(23*k)+.1),skin:'shin'+sd});
+    }
     // baggy shorts leg + hem trim
     band({ A: th, B: sh, t0: 0.42, t1: 0.86, rings: 4, sectors: 14, round: 0.3, pad: k => 0.004 + 0.017 * k, lip0: false, set: legSet,
       color: k => (k >= 0.99 ? col.accent : col.pants), skin: 'thigh' + sd });
@@ -657,6 +664,7 @@ export function dressAthlete(THREE, ctx) {
   };
   const gearMesh = attachSkinned(geo, [sh.matte, sh.gloss]);
   const out = [gearMesh];
+  if (ctx.streetKit) out.push(ctx.streetKit({attachSkinned,xf,bones:M.bone}));
 
   // ---- name + number decals (one canvas, one skinned mesh that bends with the torso) -------------
   let tex = null, decalMat = null, dead = false;
