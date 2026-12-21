@@ -147,7 +147,12 @@ export function west(scene) {
   scene.add(dome);
   // Keep the pitch and sideline structures. The dome provides distant foliage.
   site.root.traverse((o) => {
-    if (/^(trees_|sky$|sun$|fog|farForest|batch_far|batch_facade|terrain)/.test(o.name)) o.visible = false;
+    if (
+      /^(trees_|sky$|sun$|fog|farForest|batch_far|batch_facade|terrain)/.test(
+        o.name,
+      )
+    )
+      o.visible = false;
   });
   scene.fog = new T.FogExp2(0xcadcee, 0.008);
   scene.add(new T.HemisphereLight(0xfff4dc, 0xa6accf, 0.74));

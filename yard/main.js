@@ -1,5 +1,6 @@
-import {wall} from "./surfaces.js"
-import {wordmark,diagram} from "./lettering.js"
+import { trackPlay } from "./camera.js";
+import { wall } from "./surfaces.js";
+import { wordmark, diagram } from "./lettering.js";
 import * as T from "three";
 import { athlete, pigskin } from "./art.js";
 import { west } from "./west.js";
@@ -21,7 +22,8 @@ let mode = "home",
   game,
   ids = [...lineup],
   picked = -1,
-  menuIndex=0,
+  menuIndex = 0,
+  close = false,
   keys = new Set(),
   clock = 0,
   signature = "",
@@ -90,20 +92,22 @@ function profile() {
     "</div>"
   );
 }
-function highlight(index){
- const buttons=ui.querySelectorAll('nav button')
- menuIndex=(index+buttons.length)%buttons.length
- buttons.forEach((b,i)=>b.classList.toggle('hot',menuIndex===i))
+function highlight(index) {
+  const buttons = ui.querySelectorAll("nav button");
+  menuIndex = (index + buttons.length) % buttons.length;
+  buttons.forEach((b, i) => b.classList.toggle("hot", menuIndex === i));
 }
 function menu() {
   mode = "home";
   labels.innerHTML = "";
   picked = -1;
-  ui.innerHTML=`<section id="home"><div id="intro">${wordmark()}</div>
-  <nav>${button('Play now','play')}${button('Lineups','teams')}${button('How to play','help')}</nav>
-  ${profile()}<footer><i>Enter</i> Select &nbsp; <i>↑ ↓</i> Menu &nbsp; <i>← →</i> Player</footer></section>`
-  highlight(menuIndex)
-  ui.querySelectorAll("nav button").forEach((b,i)=>b.onpointerenter=()=>highlight(i))
+  ui.innerHTML = `<section id="home"><div id="intro">${wordmark()}</div>
+  <nav>${button("Play now", "play")}${button("Lineups", "teams")}${button("How to play", "help")}</nav>
+  ${profile()}<footer><i>Enter</i> Select &nbsp; <i>↑ ↓</i> Menu &nbsp; <i>← →</i> Player</footer></section>`;
+  highlight(menuIndex);
+  ui.querySelectorAll("nav button").forEach(
+    (b, i) => (b.onpointerenter = () => highlight(i)),
+  );
 }
 const attrs = [
   "Long speed",
@@ -172,7 +176,7 @@ function help(paused = false) {
   ui.innerHTML =
     '<div class="modal"><h2>' +
     (paused ? "Timeout" : "Street rules") +
-    "</h2><p>First to 21 wins. Gain 10 yards in four downs. Touchdowns score 7. The side walls keep the ball live.</p><p><b>1 / 2 / 3</b> &nbsp; Choose a play before the snap<br><b>Space</b> &nbsp; Snap or skip result<br><b>WASD / Arrows</b> &nbsp; Move &nbsp; <b>Shift</b> &nbsp; Sprint</p><p><b>Offense</b> &nbsp; Run or throw with 1 / 2 / 3 before crossing the blue line. Space to juke or spring off a wall, Q to truck.</p><p><b>Defense</b> &nbsp; Run toward the carrier for a tackle. E switches defenders. Space dives.</p><p><b>F</b> &nbsp; Spend full heat for a speed and contact boost. &nbsp; <b>Esc</b> &nbsp; Pause</p>" +
+    "</h2><p>First to 21 wins. Gain 10 yards in four downs. Touchdowns score 7. The side walls keep the ball live.</p><p><b>1 / 2 / 3</b> &nbsp; Choose a play before the snap<br><b>Space</b> &nbsp; Snap or skip result<br><b>WASD / Arrows</b> &nbsp; Move &nbsp; <b>Shift</b> &nbsp; Sprint</p><p><b>Offense</b> &nbsp; Run or throw with 1 / 2 / 3 before crossing the blue line. Space to juke or spring off a wall, Q to truck.</p><p><b>Defense</b> &nbsp; Run toward the carrier for a tackle. E switches defenders. Space dives.</p><p><b>F</b> &nbsp; Spend full heat for a speed and contact boost. &nbsp; <b>C</b> &nbsp; Toggle close runs and tackles &nbsp; <b>Esc</b> &nbsp; Pause</p>" +
     button(paused ? "Resume" : "Back", "back", "primary") +
     (paused ? button("Quit match", "quit") : "") +
     "</div>";
@@ -192,6 +196,10 @@ ui.onclick = (e) => {
   if (id === "play") start();
   if (id === "help") help();
   if (id === "teams") teams();
+  if (id === "camera") {
+    close = !close;
+    signature = "";
+  }
   if (id === "pause") help(true);
   if (id === "back" || id === "quit") {
     if (mode === "pause" && id === "back") {
@@ -233,11 +241,19 @@ onkeydown = (e) => {
     return;
   }
   if (mode === "play") {
+    if (k === "c") {
+      close = !close;
+      signature = "";
+    }
     game.action(k);
     if (k === " ") beep(180);
-  } else if(mode==="home"&&(k==="enter"||k===" ")){e.preventDefault();ui.querySelectorAll('nav button')[menuIndex].click()}
-else if(mode==="home"&&(k==="arrowdown"||k==="arrowup")){highlight(menuIndex+(k==="arrowdown"?1:-1));beep(360,.04)}
-  else if (mode === "home" && k.startsWith("arrow"))
+  } else if (mode === "home" && (k === "enter" || k === " ")) {
+    e.preventDefault();
+    ui.querySelectorAll("nav button")[menuIndex].click();
+  } else if (mode === "home" && (k === "arrowdown" || k === "arrowup")) {
+    highlight(menuIndex + (k === "arrowdown" ? 1 : -1));
+    beep(360, 0.04);
+  } else if (mode === "home" && k.startsWith("arrow"))
     $(k === "arrowleft" ? "[data-do=prev]" : "[data-do=next]").click();
 };
 onkeyup = (e) => keys.delete(e.key.toLowerCase());
@@ -281,7 +297,7 @@ function hud() {
       ? plays
           .map((v, i) =>
             button(
-              diagram(i,g.attack)+(i+1)+" "+v,
+              diagram(i, g.attack) + (i + 1) + " " + v,
               "key" + (i + 1),
               g.call === i ? "chosen" : "",
             ),
@@ -298,7 +314,7 @@ function hud() {
       `<section id="score"><div class="side crew ${g.attack ? "" : "possession"}">Crew <strong>${g.score[0]}</strong></div>
       <div class="down"><small>${g.attack ? "DEFENSE" : "OFFENSE"}  /  TO 21</small><div>${["", "1st", "2nd", "3rd", "4th"][g.down]} & ${g.marker === LENGTH ? "Goal" : Math.ceil(g.marker - g.spot)}</div></div>
       <div class="side rivals ${g.attack ? "possession" : ""}"><strong>${g.score[1]}</strong> Rivals</div></section>
-      <div id="pause">${button("II", "pause")}</div><div id="bottom">` +
+      <div id="pause">${button(close ? "C · Close" : "C · Wide", "camera")}${button("II", "pause")}</div><div id="bottom">` +
       info +
       '</div><div id="meter">' +
       p.name +
@@ -315,7 +331,10 @@ await Promise.all(
     document.fonts.load("30px " + font),
   ),
 );
-document.documentElement.style.setProperty("--concrete", "url("+wall.src+")");
+document.documentElement.style.setProperty(
+  "--concrete",
+  "url(" + wall.src + ")",
+);
 const site = west(scene);
 let ball = pigskin(scene);
 const cache = new Map();
@@ -381,16 +400,17 @@ function showLabel(p, content, index) {
   let tag =
     labels.children[index] ||
     labels.appendChild(document.createElement("span"));
-  tag.textContent = content
- if(content.includes(" • ")){
- const icon=document.createElement("i");icon.textContent=content[0]
- tag.replaceChildren(icon,content.split(" • ")[1])
- }
+  tag.textContent = content;
+  if (content.includes(" • ")) {
+    const icon = document.createElement("i");
+    icon.textContent = content[0];
+    tag.replaceChildren(icon, content.split(" • ")[1]);
+  }
   point.set(p.x, p.slot === 0 ? 2.15 : 1.85, p.z).project(camera);
   tag.style.left = (point.x + 1) * 50 + "%";
   tag.style.top = (1 - point.y) * 50 + "%";
 }
-function draw() {
+function draw(dt) {
   cache.forEach((m) => (m.root.visible = false));
   preview(game);
   let playing = mode === "play" || mode === "pause";
@@ -401,11 +421,15 @@ function draw() {
     m.root.visible = true;
     m.root.rotation.z = 0;
     m.root.position.set(0, 0, 32);
-    m.root.rotation.y = mode==="teams"?-.44:-.63;
-    m.pose(clock,{vx:0,vz:mode==="teams"?0:7},true,true);
+    m.root.rotation.y = mode === "teams" ? -0.44 : -0.63;
+    m.pose(clock, { vx: 0, vz: mode === "teams" ? 0 : 7 }, true, true);
     follow(m);
-    camera.position.set(-.24,.46,32+Math.max(mode==="teams"?3.06:2.62,2.04/camera.aspect));
-    camera.lookAt(0,mode==="teams"?1.02:.96,32);
+    camera.position.set(
+      -0.24,
+      0.46,
+      32 + Math.max(mode === "teams" ? 3.06 : 2.62, 2.04 / camera.aspect),
+    );
+    camera.lookAt(0, mode === "teams" ? 1.02 : 0.96, 32);
     camera.setViewOffset(
       innerWidth,
       innerHeight,
@@ -420,26 +444,15 @@ function draw() {
       f = g.flight,
       u = g.user;
     camera.clearViewOffset();
-    if (g.phase === "dead" && g.timer > 1.9 && c.stun)
-      camera.position.x += 0.12 * Math.sin(g.timer * 94);
+
     let goal = f ? f.age / f.duration : 0;
     let x = f ? T.MathUtils.lerp(f.x, f.tx, goal) : c.x,
       z = f ? T.MathUtils.lerp(f.z, f.tz, goal) : c.z;
-    let focus = g.off[0].team ? -1 : 1;
-    let wide = clamp(1.6 / camera.aspect, 1, 2);
-    let dist = (g.passed && !f ? 14 : 20) * wide;
-    let lead = focus < 0 && !g.passed ? 8 : 0;
-    let target = new T.Vector3(x * 0.66, dist * 0.41, z + lead - focus * dist);
-    if (g.phase === "ready" || camera.position.distanceTo(target) > 30)
-      camera.position.copy(target);
-    else camera.position.lerp(target, 0.13);
-    camera.lookAt(x * 0.69, 0.3, z + lead + focus * 8);
-    if (g.phase === "dead" && g.note.includes("Touchdown")) {
-      const side = x > 0 ? -1 : 1;
-      camera.position.set(x + side * 3.6, 0.72, z + 2.6);
-      camera.lookAt(x, 1.05, z);
-    }
-    camera.updateMatrixWorld();
+    trackPlay(camera, g, x, z, close, dt);
+    marker.visible =
+      scrimmage.visible =
+      ring.visible =
+        g.phase === "ready" || g.phase === "live";
     ring.position.set(u.x, 0.029, u.z);
     scrimmage.position.set(0, 0.018, g.spot);
     marker.position.set(0, 0.018, g.marker);
@@ -460,12 +473,13 @@ function draw() {
             ? 0
             : Math.PI;
       if (g.phase === "ready") m.root.rotation.y = angle;
-      else
+      else if (!(p.stun && g.phase === "dead"))
         m.root.rotation.y +=
           Math.atan2(
             Math.sin(angle - m.root.rotation.y),
             Math.cos(angle - m.root.rotation.y),
           ) * 0.3;
+      p.wrapping = p === g.tackler;
       p.celebrate =
         g.phase === "dead" && g.note.includes("Touchdown") && p === c;
       m.pose(clock, p, p === c && !f, false, g.phase === "ready");
@@ -497,7 +511,7 @@ function draw() {
     } else ball.scale.setScalar(1);
     if (mode === "play") hud();
   }
-  site.update(0, clock);
+  site.update(dt, clock, { cheer: playing && game.phase === "dead" ? 0.8 : 0 });
   renderer.render(scene, camera);
 }
 menu();
@@ -518,7 +532,7 @@ function frame(now) {
       elapsed -= 1 / 90;
     }
   }
-  draw();
+  draw(mode === "pause" ? 0 : dt);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

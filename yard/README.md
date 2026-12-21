@@ -8,7 +8,7 @@ The new field is a stylized interpretation of the west side field in San Francis
 
 Serve this folder with `python3 -m http.server 8090 --bind 127.0.0.1` and open [the game](http://127.0.0.1:8090/) in a desktop WebGL 2 browser. The bundled index.html contains the game, roster, fonts and graphics. It needs no external downloads. The repository's original front page and other games remain separate.
 
-Choose **Lineups** to inspect a player. Select a second slot to swap, including across teams or with the bench. The first slot takes snaps, slots 1–3 run routes and the last slot blocks. Positions from the sheet are advisory. Changes last until you reload.
+On the title screen, use Up and Down to choose a mode, Left and Right to preview players, and Enter to select. Choose **Lineups** to inspect a player. Select a second slot to swap, including across teams or with the bench. The first slot takes snaps, slots 1–3 run routes and the last slot blocks. Positions from the sheet are advisory. Changes last until you reload.
 
 | Key | Action |
 | --- | --- |
@@ -19,6 +19,7 @@ Choose **Lineups** to inspect a player. Select a second slot to swap, including 
 | Q | Lower your shoulder |
 | E | Switch to a nearby defender |
 | F | Spend full heat for two seconds of overdrive |
+| C | Toggle the close camera for runs and tackles. Passes stay wide. |
 | Esc | Pause or resume |
 
 The lime ring marks your player. The yellow line marks the next first down. Steer into the carrier to attempt a tackle. Completions, broken tackles and stops earn heat.
@@ -28,7 +29,7 @@ The lime ring marks your player. The yellow line marks the next first down. Stee
 Use Node 22.12+ and npm. Run `npm ci`, `npm test`, and `npm run build` from this folder. The build regenerates index.html from template.html and the modules. Run `npm start` to rebuild and serve.
 
 - **players.json** holds all 15 rows from the ratings sheet. The order determines jersey numbers. Keep this file and the bundle private unless you intend to publish the roster and measurements.
-- **west.js** places the playable turf on a westward extension of the shared Paul Goode scene. The main pitch remains alongside it.
+- **west.js** uses [licensed texture scans](textures/README.md) for the turf, banners and sky, and places the playable turf on a westward extension of the shared Paul Goode scene. The main pitch remains alongside it.
 - **art.js** and **jersey.js** dress the animated athlete from the repository’s [CC0 Quaternius asset](../street3d/assets/CREDITS.txt). Height scales the rig. Weight relative to height changes width and depth. Faces, skin tones, hair and accessories are generic placeholders assigned by roster index. The DEF-head bone is the attachment point for custom portraits or meshes.
 - **match.js** advances gameplay at 90 steps per second. The field uses yards, with goal lines at 0 and 60. Ratings drive acceleration, speed, route cuts, throwing, hands, coverage, stamina, blocks and tackle rolls. Height scales pass release, catch radius, tackle reach and leverage. Weight changes acceleration, cutting, blocking and post-contact velocity. Contact combines projected momentum with a rating-based probability of breaking the tackle.
-- **main.js** manages the camera, controls, pose updates and interface. **match.test.js** exercises the simulation without a browser.
+- **camera.js** handles tracking and contact shots. **main.js** manages the game loop, controls, pose updates and interface. **match.test.js** exercises the simulation without a browser.

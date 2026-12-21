@@ -47,6 +47,7 @@ export class Match {
     this.setup();
   }
   setup() {
+    this.tackler = null;
     this.off = this.all.filter((p) => p.team === this.attack);
     this.def = this.all.filter((p) => p.team !== this.attack);
     this.all.forEach((p) => {
@@ -468,6 +469,7 @@ export class Match {
         c.slideZ = d.slideZ = vz;
         c.stun = 0.65;
         d.stun = 0.4;
+        this.tackler = d;
         this.heat = Math.min(100, this.heat + (d === this.user ? 35 : 8));
         this.end(c.z < this.spot ? "Sack" : "Tackled", c.z);
         return;

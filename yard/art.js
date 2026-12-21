@@ -84,7 +84,7 @@ import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { dressAthlete } from "../street3d/gear.js";
 import rig from "../street3d/assets/athlete.glb";
 import { cloth } from "./surfaces.js";
-import {pants} from "./pants.js"
+import { pants } from "./pants.js";
 import { sculpt } from "./face.js";
 const jeans = new T.Texture(cloth);
 jeans.needsUpdate = true;
@@ -170,7 +170,7 @@ export function athlete(scene, a, id, away) {
   dressAthlete(T, {
     numbers: false,
     sculpt,
-    pants:pants(denim,id%3!==1,new T.Color(team.pants)),
+    pants: pants(denim, id % 3 !== 1, new T.Color(team.pants)),
     longPants: id % 3 !== 1,
     streetKit: jersey(player, team),
     root,
@@ -206,23 +206,25 @@ export function athlete(scene, a, id, away) {
     chest: grip,
     pose(t, p, holding, hero = false, ready = false) {
       const speed = Math.hypot(p.vx, p.vz);
-      const name = p.celebrate
-        ? "Dance_Loop"
-        : p.stun
-          ? "Death01"
-          : p.throwing
-            ? "Punch_Cross"
-            : p.blocking
-              ? "Push_Loop"
-              : p.wall
-                ? "Jump_Loop"
-                : ready && !holding
-                  ? "Crouch_Idle_Loop"
-                  : speed > 4.6
-                    ? "Sprint_Loop"
-                    : speed > 0.6
-                      ? "Jog_Fwd_Loop"
-                      : "Idle_Loop";
+      const name = p.wrapping
+        ? "Crouch_Idle_Loop"
+        : p.celebrate
+          ? "Dance_Loop"
+          : p.stun
+            ? "Death01"
+            : p.throwing
+              ? "Punch_Cross"
+              : p.blocking
+                ? "Push_Loop"
+                : p.wall
+                  ? "Jump_Loop"
+                  : ready && !holding
+                    ? "Crouch_Idle_Loop"
+                    : speed > 4.6
+                      ? "Sprint_Loop"
+                      : speed > 0.6
+                        ? "Jog_Fwd_Loop"
+                        : "Idle_Loop";
       let next = mixer.clipAction(clips.get(name));
       if (action !== next) {
         next.reset().play();
@@ -234,7 +236,7 @@ export function athlete(scene, a, id, away) {
         action = next;
       }
       action.timeScale = p.stun
-        ? 2.7
+        ? 1.7
         : p.throwing
           ? 2.2
           : speed > 4.6
@@ -245,9 +247,10 @@ export function athlete(scene, a, id, away) {
       mixer.update(
         last == null ? 0.03 : Math.min(0.125, Math.max(0, t - last)),
       );
-      if(hero&&speed>4){
-        action.time=action.getClip().duration*(.26+.014*Math.sin(t*1.2))
-        mixer.update(0)
+      if (hero && speed > 4) {
+        action.time =
+          action.getClip().duration * (0.26 + 0.014 * Math.sin(t * 1.2));
+        mixer.update(0);
       }
       last = t;
       if (holding) {
