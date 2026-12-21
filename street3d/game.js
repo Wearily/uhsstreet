@@ -91,7 +91,7 @@ const DEF_PLAYS = [
 ];
 const OFF_ROLES = ['QB', 'WR1', 'WR2', 'RB', 'C'];
 const DEF_ROLES = ['S', 'CB1', 'CB2', 'LB', 'DL'];
-const THROW_KEYS = { WR1: '1', WR2: '2', RB: '3' };
+const THROW_KEYS = { WR1: '1', WR2: '2', RB: '3', QB: '4' };
 
 // ---------- game state ----------
 const G = {
@@ -157,7 +157,7 @@ function setupPlay(preview) {
   R.LB.job = t === 'blitz' ? { type: 'rush' } : t === 'zone' ? { type: 'zone', x: L + 6, y: MID_Y } : { type: 'man', target: R.RB, lag: rand(0.2, 0.45) };
   R.S.job = t === 'blitz' ? { type: 'man', target: R.RB, lag: 0.3 } : { type: 'deep' };
 
-  G.ball = { state: 'held', holder: R.C, x: R.C.x, y: R.C.y, z: 0.6, handed: false, qbRun: false, thrown: false };
+  G.ball = { state: 'held', holder: R.C, x: R.C.x, y: R.C.y, z: 0.6, handed: false, qbRun: false, thrown: false, fwdPass: false };
   if (G.user === off) G.ctrl = play.type === 'run' ? R.RB : R.QB;
   else G.ctrl = R.LB;
   G.liveT = 0;
@@ -319,18 +319,38 @@ function launch(b, x, y, z, tx, ty, T) {
   Object.assign(b, { sx: x, sy: y, tx, ty, T, t: 0 });
 }
 
-function throwBall(qb, r) {
+// Only one forward pass per play, but backward passes (laterals) are free: whoever catches one
+// behind the line can still throw it forward. That makes the double pass possible.
+function canThrow(h) {
+  const b = G.ball;
+  return !!h && b.state === 'held' && b.holder === h && h.team === G.offense && !b.fwdPass && h.x <= G.los + 0.5 && mode() !== 'handoff';
+}
+function pitchTarget(h) {
+  let best = null, bd = 99;
+  for (const t of G.players) {
+    if (t === h || t.team !== h.team || t.stun > 0 || t.downed) continue;
+    // prefer teammates already level or behind; anyone close enough will drop back for it
+    const d = dist(t, h) + (t.x > h.x + 0.5 ? 6 : 0);
+    if (d < bd && dist(t, h) < 22) { bd = d; best = t; }
+  }
+  return best;
+}
+function throwBall(qb, r, lateral = false) {
   const b = G.ball;
   const L = leadTarget(qb, r);
+  if (lateral) { L.x = Math.min(r.x - 0.3, qb.x - 0.3); L.y = r.y + (L.y - r.y) * 0.5; L.T = Math.max(0.28, Math.hypot(L.x - qb.x, L.y - qb.y) / 15); }
   const d = Math.hypot(L.x - qb.x, L.y - qb.y);
   const pressure = G.players.some(o => o.team !== qb.team && o.stun <= 0 && dist(o, qb) < 2.5) ? 1.8 : 1;
   const moving = Math.hypot(qb.vx, qb.vy) > 3 ? 1.35 : 1;
-  const err = ((100 - qb.d.arm) / 100 * 0.7 + d * 0.022) * pressure * moving;
+  const err = ((100 - qb.d.arm) / 100 * 0.7 + d * 0.022) * pressure * moving * (lateral ? 0.4 : 1);
   const tx = clamp(L.x + rand(-err, err), 0.5, FIELD_LEN - 0.5);
   const ty = clamp(L.y + rand(-err, err), 0.6, FIELD_W - 0.6);
   b.throwAt = G.liveT;
   const f = qb.face;
-  Object.assign(b, { state: 'air', target: r, thrower: qb, thrown: true, tipped: false, tried: new Set([qb]) });
+  const backward = tx <= qb.x + 0.05;
+  Object.assign(b, { state: 'air', target: r, thrower: qb, thrown: true, tipped: false, tried: new Set([qb]), backward });
+  if (!backward) b.fwdPass = true;
+  if (backward && G.liveT > 0.2) popup(qb.x, qb.y, lateral ? 'PITCH!' : 'BACKWARD PASS', '#7cf');
   launch(b, qb.x + Math.cos(f) * 0.4, qb.y + Math.sin(f) * 0.4, HAND_Z, tx, ty, L.T);
   SFX.throw();
   if (G.user === qb.team) G.ctrl = r;
@@ -366,7 +386,7 @@ function flyBall(dt) {
     for (const p of G.players) {
       if (b.tried.has(p) || p.stun > 0 || p.downed) continue;
       const isTarget = p === b.target, mine = p.team === b.thrower.team;
-      const reach = isTarget ? 1.15 : mine ? 0.8 : 0.9, top = p.dive > 0 ? 1.6 : (isTarget || !mine ? 2.75 : 2.3);
+      const reach = isTarget ? (b.backward ? 1.6 : 1.15) : mine ? 0.8 : 0.9, top = p.dive > 0 ? 1.6 : (isTarget || !mine ? 2.75 : 2.3);
       if (b.z > top || b.z < 0.25 || Math.hypot(p.x - b.x, p.y - b.y) > reach) continue;
       b.tried.add(p);
       const flat = Math.hypot(b.vx, b.vy);
@@ -374,6 +394,7 @@ function flyBall(dt) {
         let nd = 99; for (const o of G.players) if (o.team !== p.team && o.stun <= 0) nd = Math.min(nd, dist(o, p));
         let pc = 0.62 + p.d.hands / 260 - (nd < 1.5 ? (1.5 - nd) * 0.28 : 0) - Math.max(0, flat - 24) * 0.02 - (isTarget ? 0 : 0.2) - (b.z > 2.3 ? 0.1 : 0);
         if (G.fire[p.team] > 0) pc += 0.1;
+        if (b.backward && isTarget) pc = Math.max(pc, 0.9 + p.d.hands / 1000);
         if (Math.random() < pc) { secure(p, false); return; }
         if (Math.random() < 0.5) tipBall(p);
         else popup(p.x, p.y, 'DROPPED', '#ff5a5f');
@@ -386,6 +407,11 @@ function flyBall(dt) {
     }
     if (b.z <= 0.14) {
       b.z = 0.14; b.state = 'loose'; b.vz = Math.abs(b.vz) * 0.38; b.vx *= 0.5; b.vy *= 0.5; b.bounce = 3;
+      if (b.backward) {
+        SFX.incomplete(); audio.crowd.groan();
+        endPlay({ kind: 'tackle', team: b.thrower.team, x: b.x, who: b.thrower, by: { d: { name: 'the ground' } }, latDrop: true });
+        return;
+      }
       SFX.incomplete(); audio.crowd.groan();
       endPlay({ kind: 'inc' });
       return;
@@ -512,6 +538,8 @@ function offAI(p, m, dt) {
     case 'QB':
       if (m === 'pocket') qbAI(p, dt);
       else if (m === 'handoff') goTo(p, R.RB.x, R.RB.y, 1.15);
+      else if (b.state === 'held' && b.holder !== p && b.holder.team === p.team && !b.fwdPass && b.holder.x <= G.los + 0.5) goTo(p, Math.max(G.los + 12, p.x), p.y, 0.95);
+      else if (m === 'air' && b.target === p) goTo(p, b.tx, b.ty, 1);
       else { p.dvx *= 0.9; p.dvy *= 0.9; }
       return;
     case 'C':
@@ -567,26 +595,39 @@ function ai(p, m, dt) {
 }
 
 // ---------- user input ----------
+// ground-plane direction the 3D camera is looking (set by the renderer each frame)
+const CAMDIR = { fx: 1, fy: 0 };
+function camForward() { return CAMDIR; }
 function userInput() {
   const p = G.ctrl, b = G.ball;
   if (!p) return;
-  const ix = k('ArrowRight', 'KeyD') - k('ArrowLeft', 'KeyA');
-  const iy = k('ArrowDown', 'KeyS') - k('ArrowUp', 'KeyW');
+  // camera-relative: W/up = away from the camera, D/right = screen right
+  const sx = k('ArrowRight', 'KeyD') - k('ArrowLeft', 'KeyA');
+  const sf = k('ArrowUp', 'KeyW') - k('ArrowDown', 'KeyS');
+  const { fx, fy } = camForward();
+  // sim (x, y) maps to world (x, z); screen-right of a camera looking along (fx, fy) is (-fy, fx)
+  const ix = sf * fx - sx * fy, iy = sf * fy + sx * fx;
+  const iy0 = iy;
   const sprint = k('ShiftLeft', 'ShiftRight');
-  if (ix || iy) steerDir(p, ix, iy, sprint ? 1.05 : 0.88);
+  if (sx || sf) steerDir(p, ix, iy, sprint ? 1.05 : 0.88);
   else { p.dvx = 0; p.dvy = 0; }
 
   const m = mode();
   const holderTeam = b.state === 'held' ? b.holder.team : G.offense;
 
-  if (m === 'pocket' && b.holder === p) {
+  if (canThrow(p)) {
     const R = G.R;
-    if (hit('Digit1', 'Numpad1', 'KeyJ')) throwBall(p, R.WR1);
-    else if (hit('Digit2', 'Numpad2', 'KeyK')) throwBall(p, R.WR2);
-    else if (hit('Digit3', 'Numpad3', 'KeyL')) throwBall(p, R.RB);
+    const want = hit('Digit1', 'Numpad1', 'KeyJ') ? R.WR1 : hit('Digit2', 'Numpad2', 'KeyK') ? R.WR2
+      : hit('Digit3', 'Numpad3', 'KeyL') ? R.RB : hit('Digit4', 'Numpad4', 'KeyU') ? R.QB : null;
+    if (want && want !== p) throwBall(p, want);
+  }
+  // pitch: toss it back to the nearest trailing teammate (any time, any spot)
+  if (hit('KeyG') && b.state === 'held' && b.holder === p && m !== 'handoff') {
+    const t = pitchTarget(p);
+    if (t) throwBall(p, t, true);
   }
   if (hit('Space')) {
-    if (b.state === 'held' && b.holder === p) juke(p, iy || 0);
+    if (b.state === 'held' && b.holder === p) juke(p, Math.sign(iy0) || 0);
     else if (p.team !== holderTeam || (b.state === 'air' && p.team !== G.offense)) dive(p);
   }
   if (hit('KeyF') && b.state === 'held' && b.holder === p) stiffArm(p);
@@ -774,7 +815,7 @@ function endPlay(r) {
       if (x >= G.fdX) { SFX.firstDown(); nx.down = 1; if (!r.sack) { msg = 'FIRST DOWN!'; sub = '+' + gain + ' yds'; color = '#ffd23f'; } addHype(off, 6); }
       else {
         nx.down = G.down + 1;
-        if (!r.sack) { msg = gain > 0 ? gain + ' YARD GAIN' : gain === 0 ? 'NO GAIN' : 'LOSS OF ' + (-gain); sub = 'Tackle by ' + r.by.d.name; }
+        if (!r.sack) { msg = gain > 0 ? gain + ' YARD GAIN' : gain === 0 ? 'NO GAIN' : 'LOSS OF ' + (-gain); sub = r.latDrop ? 'Backward pass hit the ground' : 'Tackle by ' + r.by.d.name; }
       }
       if (gain >= 12) addHype(off, Math.min(20, gain / 2));
     }
@@ -1445,6 +1486,8 @@ function updateCamera3(dt) {
   camera.position.copy(camPos);
   if (G.shake > 0) camera.position.add(new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(G.shake * 1.2));
   camera.lookAt(camLook);
+  const dx = camLook.x - camPos.x, dz = camLook.z - camPos.z, n = Math.hypot(dx, dz);
+  if (n > 0.5) { CAMDIR.fx = dx / n; CAMDIR.fy = dz / n; }
 }
 
 // ---------- overlay helpers (3D -> 2D) ----------
@@ -1457,7 +1500,7 @@ function project(x, h, y) {
 function drawLabels() {
   if (G.screen === 'title' || G.screen === 'gameover') return;
   const m = G.ball ? mode() : '';
-  const userQB = G.offense === G.user && G.offPlay.type === 'pass' && (G.screen === 'presnap' || (G.screen === 'live' && m === 'pocket'));
+  const userQB = G.offense === G.user && ((G.offPlay.type === 'pass' && G.screen === 'presnap') || (G.screen === 'live' && G.ball && G.ball.state === 'held' && G.ball.holder.team === G.user && canThrow(G.ball.holder)));
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const p of G.players) {
     const [sx, sy, ok] = project(p.x, 2.55, p.y);
@@ -1469,7 +1512,7 @@ function drawLabels() {
       ctx.fillStyle = 'rgba(0,0,0,.65)'; ctx.fillRect(sx - w / 2, sy - 22, w, 18);
       ctx.fillStyle = '#fff'; ctx.fillText(p.d.name, sx, sy - 13);
     }
-    if (userQB && p.team === G.offense && THROW_KEYS[p.role]) {
+    if (userQB && p.team === G.offense && THROW_KEYS[p.role] && !(G.ball.state === 'held' && G.ball.holder === p)) {
       const yy = showName ? sy - 38 : sy - 14;
       ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(sx, yy, 12, 0, 7); ctx.fill();
       ctx.strokeStyle = '#111'; ctx.lineWidth = 2.5; ctx.stroke();

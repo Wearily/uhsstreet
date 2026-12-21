@@ -663,7 +663,7 @@ export function createUI(env) {
     const groups = userOff
       ? (G.offPlay && G.offPlay.type === 'pass'
         ? [[['SPACE'], 'HIKE', true], [['1', '2', '3'], 'THROW'], [['SHIFT'], 'SPRINT'], [['F'], 'STIFF-ARM']]
-        : [[['SPACE'], 'HIKE', true], [arrows, 'RUN'], [['SPACE'], 'JUKE'], [['F'], 'STIFF-ARM']])
+        : [[['SPACE'], 'HIKE', true], [arrows, 'RUN'], [['G'], 'PITCH'], [['F'], 'STIFF-ARM']])
       : [[arrows, 'MOVE'], [['SPACE'], 'DIVE'], [['Q'], 'SWITCH']];
     if (G.hype[G.user] >= 100 && !(G.fire[G.user] > 0)) groups.push([['X'], 'GO ON FIRE', true]);
     hintRow(groups, W / 2, sy + 4, 22);
@@ -772,16 +772,17 @@ export function createUI(env) {
     ctx.restore();
 
     // controls card (2 columns x 4 rows)
-    const cw = 600, ch = 130, cx = W / 2 - cw / 2, cy = 362;
+    const cw = 640, ch = 158, cx = W / 2 - cw / 2, cy = 360;
     fillPara(cx + 5, cy + 6, cw, ch, 18, 'rgba(0,0,0,.45)');
     fillPara(cx, cy, cw, ch, 18, 'rgba(12,13,19,.86)');
     para(cx, cy, cw, ch, 18); ctx.strokeStyle = 'rgba(255,255,255,.14)'; ctx.lineWidth = 1.5; ctx.stroke();
     fillPara(cx + 28, cy - 11, 124, 22, 8, GOLD);
     text('CONTROLS', cx + 90, cy + 0.5, `13px ${FONT}`, INK, 'center', 1);
     const rows = [
-      [[['\u2190', '\u2191', '\u2193', '\u2192'], 'MOVE  (OR WASD)'], [['SHIFT'], 'SPRINT']],
+      [[['W', 'A', 'S', 'D'], 'MOVE  (OR ARROWS)'], [['SHIFT'], 'SPRINT']],
       [[['SPACE'], 'HIKE · JUKE · DIVE'], [['F'], 'STIFF-ARM WITH THE BALL']],
-      [[['1', '2', '3'], 'THROW  (OR J K L)'], [['Q'], 'SWITCH DEFENDER']],
+      [[['1', '2', '3', '4'], 'THROW  (4 = BACK TO QB)'], [['G'], 'PITCH BACK  ·  CATCH IT, THROW AGAIN']],
+      [[['Q'], 'SWITCH DEFENDER'], [['C'], 'HURDLE']],
       [[['X'], 'GO ON FIRE WHEN HYPE IS MAXED', true], null],
     ];
     const lf = `${ITAL}17px ${FONT2}`;
