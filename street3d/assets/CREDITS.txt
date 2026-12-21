@@ -1,0 +1,1 @@
+athlete.glb: mannequin + animations from Quaternius "Universal Animation Library" (standard/free version), CC0 1.0. Trimmed to the clips this game uses.

@@ -5,6 +5,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 // ---------- constants ----------
 const cvs = document.getElementById('game');   // 2D overlay: HUD, menus, labels
@@ -1247,122 +1249,169 @@ function updateCrowd(dt) {
   crowdBody.instanceMatrix.needsUpdate = crowdHead.instanceMatrix.needsUpdate = true;
 }
 
-// ---------- players ----------
+// ---------- players: rigged athletes (CC0 Quaternius mannequin + mocap clips) ----------
+let ATH = null, athProgress = 0;
+new GLTFLoader().load('assets/athlete.glb', g => {
+  ATH = { scene: g.scene, clips: Object.fromEntries(g.animations.map(a => [a.name, a])) };
+}, e => { if (e.total) athProgress = e.loaded / e.total; }, err => console.error('athlete load failed', err));
+
 function numberTexture(n, team) {
   return canvasTex(128, 128, (g, w, h) => {
-    g.font = `88px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.lineWidth = 8; g.strokeStyle = 'rgba(0,0,0,.35)'; g.strokeText(String(n), w / 2, h / 2 + 6);
+    g.font = `92px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 12; g.strokeStyle = 'rgba(0,0,0,.45)'; g.strokeText(String(n), w / 2, h / 2 + 6);
     g.fillStyle = team.trim; g.fillText(String(n), w / 2, h / 2 + 6);
   });
 }
-const GEO = {
-  hips: new THREE.BoxGeometry(0.36, 0.28, 0.52),
-  torso: new THREE.CapsuleGeometry(0.27, 0.38, 6, 14),
-  neck: new THREE.CylinderGeometry(0.09, 0.1, 0.16, 10),
-  head: new THREE.SphereGeometry(0.21, 20, 16),
-  hair: new THREE.SphereGeometry(0.218, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.42),
-  band: new THREE.CylinderGeometry(0.222, 0.222, 0.06, 20, 1, true),
-  eye: new THREE.SphereGeometry(0.028, 8, 6),
-  upper: new THREE.CapsuleGeometry(0.09, 0.2, 4, 10),
-  fore: new THREE.CapsuleGeometry(0.078, 0.2, 4, 10),
-  hand: new THREE.SphereGeometry(0.088, 10, 8),
-  thigh: new THREE.CapsuleGeometry(0.115, 0.3, 4, 10),
-  shin: new THREE.CapsuleGeometry(0.095, 0.3, 4, 10),
-  shoe: new THREE.BoxGeometry(0.34, 0.13, 0.17),
-  sole: new THREE.BoxGeometry(0.35, 0.035, 0.18),
-  decal: new THREE.PlaneGeometry(0.34, 0.34),
-  face: new THREE.CircleGeometry(0.17, 24),
-};
+// body region by dominant bone
+function regionOf(bone) {
+  if (/head|neck/.test(bone)) return 'skin';
+  if (/hand|f_|thumb|forearm/.test(bone)) return 'skin';
+  if (/upper_arm|shoulder|spine/.test(bone)) return 'jersey';
+  if (/hips|thigh/.test(bone)) return 'pants';
+  if (/shin/.test(bone)) return 'sock';
+  if (/foot|toe/.test(bone)) return 'shoe';
+  return 'jersey';
+}
 const MODELS = {};
-function playerModel(team, i) {
+const LINE_ROLES = { C: 1, DL: 1 };
+function playerModel(team, i, role) {
+  if (!ATH) return null;
   const key = team + '-' + i;
   if (MODELS[key]) return MODELS[key];
   const T = TEAMS[team], d = T.players[i];
-  const jersey = std(T.color, { roughness: 0.65 });
-  const pants = std(T.pants, { roughness: 0.7 });
-  const skin = std(d.skin, { roughness: 0.55 });
-  const hairM = std(d.hair, { roughness: 0.9 });
-  const sock = std(0xf2f2f2, { roughness: 0.7 });
-  const shoeM = std(0x16161a, { roughness: 0.45 });
-  const accent = std(T.color, { roughness: 0.5 });
-  const root = new THREE.Group();
-  const body = new THREE.Group(); body.position.y = 1.0; root.add(body);
-  body.add(mesh(GEO.hips, pants, 0, 0, 0));
-  const torso = mesh(GEO.torso, jersey, 0, 0.5, 0); torso.scale.set(0.78, 1, 1.18); body.add(torso);
-  const numMat = new THREE.MeshBasicMaterial({ map: numberTexture(d.number, T), transparent: true, depthWrite: false });
-  const back = new THREE.Mesh(GEO.decal, numMat); back.position.set(-0.215, 0.55, 0); back.rotation.y = -Math.PI / 2; body.add(back);
-  const front = new THREE.Mesh(GEO.decal, numMat); front.position.set(0.215, 0.55, 0); front.rotation.y = Math.PI / 2; front.scale.setScalar(0.7); body.add(front);
-  body.add(mesh(GEO.neck, skin, 0, 0.88, 0));
-  const head = new THREE.Group(); head.position.y = 1.08; body.add(head);
-  head.add(mesh(GEO.head, skin));
-  const hair = mesh(GEO.hair, hairM, -0.02, 0.01, 0); hair.rotation.z = 0.25; head.add(hair);
-  head.add(mesh(GEO.band, accent, 0, 0.04, 0));
-  for (const s of [-1, 1]) head.add(mesh(GEO.eye, std(0x111111), 0.185, 0.02, s * 0.07, false, false));
-  const faceMat = new THREE.MeshStandardMaterial({ transparent: true, opacity: 0, roughness: 0.6 });
-  const face = new THREE.Mesh(GEO.face, faceMat); face.position.set(0.205, 0, 0); face.rotation.y = Math.PI / 2; head.add(face);
-  const limb = (y, z, parts) => { const g = new THREE.Group(); g.position.set(0, y, z); for (const p of parts) g.add(p); body.add(g); return g; };
-  const arm = s => limb(0.74, s * 0.37, [mesh(GEO.upper, jersey, 0, -0.14, 0), mesh(GEO.fore, skin, 0, -0.42, 0), mesh(GEO.hand, skin, 0.02, -0.6, 0)]);
-  const leg = s => limb(-0.06, s * 0.13, [mesh(GEO.thigh, pants, 0, -0.24, 0), mesh(GEO.shin, sock, 0, -0.6, 0), mesh(GEO.shoe, shoeM, 0.06, -0.88, 0), mesh(GEO.sole, std(0xf4f4f4), 0.06, -0.95, 0)]);
-  const m = { root, body, head, torso, jersey, face, faceMat, armL: arm(-1), armR: arm(1), legL: leg(-1), legR: leg(1), yaw: 0, photoSet: false };
+  const cols = {
+    jersey: new THREE.Color(T.color), pants: new THREE.Color(T.pants), skin: new THREE.Color(d.skin),
+    sock: new THREE.Color(0xf2f2f2), shoe: new THREE.Color(0x141418),
+  };
+  const root = new THREE.Group();     // position + yaw (faces +x)
+  const tilt = new THREE.Group();     // dive / lean
+  const inner = SkeletonUtils.clone(ATH.scene);
+  inner.rotation.y = Math.PI / 2;     // model faces +z; our players face +x
+  // build: heavier players are wider. 1.83 m mannequin -> 2.0 yd
+  const bulk = 1.16 + clamp((d.power - 55) / 130, 0, 0.36);
+  inner.scale.set(1.094 * bulk, 1.094 * (0.98 + bulk * 0.04), 1.094 * bulk);
+  tilt.add(inner); root.add(tilt);
+  inner.updateMatrixWorld(true);
+  let skel = null, headInfo = null, chest = null;
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05 });
+  const jointMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.1 });
+  inner.traverse(o => {
+    if (!o.isSkinnedMesh) return;
+    o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+    skel = o.skeleton;
+    const geo = o.geometry.clone();
+    const si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight, pos = geo.attributes.position;
+    const col = new Float32Array(si.count * 3);
+    const isJoint = /Joint/i.test(o.material.name);
+    const hv = [], cv = [];
+    for (let v = 0; v < si.count; v++) {
+      let best = 0, bw = -1;
+      for (let k = 0; k < 4; k++) { const w = sw.getComponent(v, k); if (w > bw) { bw = w; best = si.getComponent(v, k); } }
+      const bn = o.skeleton.bones[best].name;
+      const c = cols[regionOf(bn)];
+      const dk = isJoint ? 0.8 : 1;
+      col[v * 3] = c.r * dk; col[v * 3 + 1] = c.g * dk; col[v * 3 + 2] = c.b * dk;
+      if (!isJoint && /head/.test(bn)) hv.push(v);
+      if (!isJoint && /spine\.00[23]/.test(bn)) cv.push(v);
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    o.geometry = geo; o.material = isJoint ? jointMat : mat;
+    // bind-pose bounds for head + chest (in world space of this rest pose)
+    const tmp = new THREE.Vector3();
+    const box = idx => { const b = new THREE.Box3(); for (const v of idx) { tmp.fromBufferAttribute(pos, v).applyMatrix4(o.bindMatrix); tmp.applyMatrix4(inner.matrixWorld.clone().multiply(new THREE.Matrix4().copy(o.matrixWorld).invert()).multiply(o.matrixWorld)); b.expandByPoint(tmp); } return b; };
+    if (hv.length) headInfo = box(hv);
+    if (cv.length) chest = box(cv);
+  });
+  const bone = n => skel.bones.find(b => b.name === n);
+  const head = bone('DEF-head'), spine = bone('DEF-spine.003') || bone('DEF-spine.002');
+  const handR = bone('DEF-hand.R'), handL = bone('DEF-hand.L');
+  // accessories, placed in rest pose (world) then re-parented onto bones
+  if (headInfo) {
+    const c = headInfo.getCenter(new THREE.Vector3()), s = headInfo.getSize(new THREE.Vector3());
+    const r = Math.max(s.x, s.z) * 0.53;
+    const hair = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.45), std(d.hair, { roughness: 0.9 }));
+    hair.position.set(c.x, c.y + s.y * 0.06, c.z - s.z * 0.04); hair.castShadow = true;
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.02, r * 1.02, s.y * 0.13, 22, 1, true), std(T.color, { roughness: 0.5, side: THREE.DoubleSide }));
+    band.position.set(c.x, c.y + s.y * 0.12, c.z);
+    root.add(hair, band); root.updateMatrixWorld(true);
+    head.attach(hair); head.attach(band);
+    const face = new THREE.Mesh(new THREE.CircleGeometry(r * 0.82, 24), new THREE.MeshStandardMaterial({ transparent: true, opacity: 0, roughness: 0.6 }));
+    face.position.set(c.x + s.x * 0.5 + 0.004, c.y, c.z); face.rotation.y = Math.PI / 2;
+    root.add(face); root.updateMatrixWorld(true); head.attach(face);
+    MODELS_face[key] = face;
+  }
+  if (chest) {
+    const c = chest.getCenter(new THREE.Vector3()), s = chest.getSize(new THREE.Vector3());
+    const numMat = new THREE.MeshBasicMaterial({ map: numberTexture(d.number, T), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(s.z * 0.75, s.z * 0.75), numMat);
+    back.position.set(chest.min.x - 0.01, c.y, c.z); back.rotation.y = -Math.PI / 2;
+    const front = new THREE.Mesh(new THREE.PlaneGeometry(s.z * 0.45, s.z * 0.45), numMat);
+    front.position.set(chest.max.x + 0.01, c.y + s.y * 0.1, c.z); front.rotation.y = Math.PI / 2;
+    root.add(back, front); root.updateMatrixWorld(true);
+    spine.attach(back); spine.attach(front);
+  }
+  const mixer = new THREE.AnimationMixer(inner);
+  const m = { root, tilt, inner, mixer, actions: {}, cur: null, curName: '', yaw: 0, handR, handL, mat, photoSet: false, key, pitch: 0, roll: 0 };
   scene.add(root);
   return (MODELS[key] = m);
 }
+const MODELS_face = {};
+
+function playClip(m, name, { fade = 0.18, once = false, speed = 1 } = {}) {
+  if (m.curName === name) { if (m.cur) m.cur.timeScale = speed; return; }
+  const clip = ATH.clips[name]; if (!clip) return;
+  let a = m.actions[name];
+  if (!a) a = m.actions[name] = m.mixer.clipAction(clip);
+  a.reset(); a.enabled = true;
+  a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
+  a.clampWhenFinished = once; a.timeScale = speed; a.setEffectiveWeight(1);
+  if (m.cur) a.crossFadeFrom(m.cur, fade, false); else a.fadeIn(fade);
+  a.play();
+  m.cur = a; m.curName = name;
+}
 
 function angleLerp(a, b, k) { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return a + d * k; }
+const _hw = new THREE.Vector3();
 
 function poseModel(p, m, dt) {
   const b = G.ball;
   m.root.position.set(p.x, 0, p.y);
-  if (!m.photoSet && p.d.img) {
+  if (!m.photoSet && p.d.img && MODELS_face[m.key]) {
     const t = new THREE.Texture(p.d.img); t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true;
-    m.faceMat.map = t; m.faceMat.opacity = 1; m.faceMat.needsUpdate = true; m.photoSet = true;
+    const f = MODELS_face[m.key]; f.material.map = t; f.material.opacity = 1; f.material.needsUpdate = true; m.photoSet = true;
   }
-  m.yaw = angleLerp(m.yaw, -p.face, 1 - Math.pow(0.0005, dt));
+  m.yaw = angleLerp(m.yaw, -p.face, 1 - Math.pow(0.0004, dt));
   m.root.rotation.y = m.yaw;
-  const sp = Math.hypot(p.vx, p.vy), run = Math.min(1, sp / 7);
-  const ph = p.anim * 2.6;
-  const sw = Math.sin(ph);
-  const B = m.body;
-  B.rotation.set(0, 0, -0.22 * run);
-  B.position.set(0, 1.0 + Math.abs(Math.cos(ph)) * 0.08 * run, 0);
-  m.legL.rotation.set(0, 0, sw * 0.95 * run);
-  m.legR.rotation.set(0, 0, -sw * 0.95 * run);
-  m.armL.rotation.set(-0.12, 0, -sw * 0.9 * run);
-  m.armR.rotation.set(0.12, 0, sw * 0.9 * run);
-
-  const holder = b && b.state === 'held' && b.holder === p;
-  if (G.screen === 'presnap' || G.screen === 'playcall') {
-    // set stance
-    const line = p.role === 'C' || p.role === 'DL';
-    B.rotation.z = line ? -0.75 : -0.35; B.position.y = line ? 0.78 : 0.9;
-    m.legL.rotation.z = line ? 0.7 : 0.35; m.legR.rotation.z = line ? -0.2 : -0.1;
-    m.armL.rotation.z = m.armR.rotation.z = line ? 0.9 : 0.4;
-  }
-  if (holder && G.screen === 'live') { m.armR.rotation.set(0.5, 0, 1.0); }
-  if (b && b.throwAt !== undefined && b.thrower === p && G.liveT - b.throwAt < 0.35) {
-    const k = (G.liveT - b.throwAt) / 0.35;
-    m.armR.rotation.set(0, 0, 3.0 - k * 3.6);
-  }
-  if (p.blocking || p.blockedBy) { m.armL.rotation.z = m.armR.rotation.z = 1.45; B.rotation.z = -0.4; }
-  if (p.juke > 0) B.rotation.x = p.jukeSide * 0.45 * (attackDir(p.team) > 0 ? 1 : -1);
-  if (p.dive > 0) {
-    B.rotation.z = -1.3; B.position.y = 0.55;
-    m.armL.rotation.z = m.armR.rotation.z = 2.7; m.legL.rotation.z = 0.5; m.legR.rotation.z = 0.3;
-  } else if (p.downed) {
-    B.rotation.z = -Math.PI / 2; B.position.y = 0.3; B.position.x = 0.3;
-    m.armL.rotation.z = 2.4; m.armR.rotation.z = 2.0; m.legL.rotation.z = 0.15; m.legR.rotation.z = -0.1;
-  }
-  // touchdown celebration
-  if (G.screen === 'dead' && G.celeb && G.celeb.team === p.team && !p.downed) {
-    const me = G.celeb === p;
-    B.position.y = 1.0 + Math.abs(Math.sin(G.deadT * (me ? 9 : 7) + p.i)) * (me ? 0.55 : 0.3);
-    m.armL.rotation.set(-0.3, 0, 3.0); m.armR.rotation.set(0.3, 0, 3.0);
-    B.rotation.z = 0;
-  }
+  const sp = Math.hypot(p.vx, p.vy);
+  const pre = G.screen === 'presnap' || G.screen === 'playcall';
+  let pitch = 0, roll = 0, lift = 0;
+  const throwing = b && b.thrower === p && b.throwAt !== undefined && G.liveT - b.throwAt < 0.5 && G.screen === 'live';
+  const celebrating = G.screen === 'dead' && G.celeb && G.celeb.team === p.team && !p.downed;
+  if (pre) playClip(m, LINE_ROLES[p.role] || p.role === 'LB' ? 'Crouch_Idle_Loop' : p.role === 'QB' ? 'Idle_Loop' : 'Crouch_Idle_Loop', { speed: 1 });
+  else if (p.dive > 0) { playClip(m, 'Jump_Start', { once: true, fade: 0.08, speed: 1.6 }); pitch = 1.25; lift = 0.25; }
+  else if (p.downed) { playClip(m, 'Death01', { once: true, fade: 0.1, speed: 1.5 }); }
+  else if (celebrating) playClip(m, G.celeb === p ? 'Dance_Loop' : 'Jump_Loop', { speed: G.celeb === p ? 1.2 : 1 });
+  else if (throwing) playClip(m, 'Punch_Cross', { once: true, fade: 0.06, speed: 1.5 });
+  else if (p.blocking || p.blockedBy) { playClip(m, 'Push_Loop', { speed: 1.3 }); pitch = 0.15; }
+  else if (sp < 0.7) playClip(m, G.screen === 'live' && p.role === 'QB' && mode() === 'pocket' ? 'Crouch_Idle_Loop' : 'Idle_Loop');
+  else if (sp < 4.6) playClip(m, 'Jog_Fwd_Loop', { speed: clamp(sp / 3.4, 0.6, 1.5) });
+  else { playClip(m, 'Sprint_Loop', { speed: clamp(sp / 7.2, 0.8, 1.35) }); pitch = 0.08; }
+  if (p.juke > 0) roll = -p.jukeSide * 0.5;
+  m.pitch += (pitch - m.pitch) * Math.min(1, dt * 14);
+  m.roll += (roll - m.roll) * Math.min(1, dt * 16);
+  m.tilt.rotation.set(m.roll, 0, -m.pitch);
+  m.tilt.position.y = lift * Math.min(1, m.pitch);
+  m.mixer.update(dt);
   // on fire glow
   const fire = G.fire[p.team] > 0;
-  m.jersey.emissive.setHex(fire ? 0xff5a00 : 0x000000);
-  m.jersey.emissiveIntensity = fire ? 0.35 + Math.sin(G.t * 14 + p.i) * 0.2 : 0;
+  m.mat.emissive.setHex(fire ? 0xff4a00 : 0x000000);
+  m.mat.emissiveIntensity = fire ? 0.25 + Math.sin(G.t * 14 + p.i) * 0.15 : 0;
+}
+function handWorld(p) {
+  const m = MODELS[p.team + '-' + p.i];
+  if (!m || !m.handR) return null;
+  m.root.updateMatrixWorld(true);
+  return m.handR.getWorldPosition(_hw);
 }
 
 // controlled-player ring + pass target
@@ -1386,7 +1435,7 @@ function syncScene(dt) {
   losLine.visible = fdLine.visible = live;
   losLine.position.x = G.los; fdLine.position.x = G.fdX; fdLine.visible = live && G.fdX < GOAL_X;
   for (const k in MODELS) MODELS[k].root.visible = false;
-  for (const p of G.players) { const m = playerModel(p.team, p.i); m.root.visible = true; poseModel(p, m, dt); }
+  for (const p of G.players) { const m = playerModel(p.team, p.i, p.role); if (!m) continue; m.root.visible = true; poseModel(p, m, dt); }
   const c = G.ctrl;
   ring.visible = live && !!c;
   if (c) { ring.position.set(c.x, 0.02, c.y); ring.scale.setScalar(1 + Math.sin(G.t * 6) * 0.05); }
@@ -1401,6 +1450,8 @@ function syncScene(dt) {
       const fx = Math.cos(f), fz = Math.sin(f), rx = -Math.sin(f), rz = Math.cos(f);
       const fw = prep ? 0.55 : 0.22, sd = prep ? 0 : 0.3, up = prep ? 0.25 : (h.downed ? 0.3 : 1.3);
       ballG.position.set(h.x + fx * fw + rx * sd, up, h.y + fz * fw + rz * sd);
+      const hw = !prep && !h.downed ? handWorld(h) : null;
+      if (hw) ballG.position.copy(hw).addScaledVector(new THREE.Vector3(fx, 0, fz), 0.08);
       ballG.rotation.set(0, -f, prep ? 0 : 0.4);
     } else if (b.state === 'air') {
       spin += dt * 22;
@@ -1429,15 +1480,15 @@ function updateCamera3(dt) {
     wantLook.set(40, 0, MID_Y);
     k = 1 - Math.pow(0.2, dt);
   } else if (G.screen === 'playcall' || G.screen === 'presnap') {
-    wantPos.set(G.los - 23, 14, MID_Y);
-    wantLook.set(G.los + 3, 0, MID_Y);
+    wantPos.set(G.los - 17.5, 10.5, MID_Y);
+    wantLook.set(G.los + 4, 0.5, MID_Y);
   } else {
     const b = G.ball;
     let bx = b.x, by = b.y;
     if (b.state === 'air') { bx = (b.x + b.tx) / 2; by = (b.y + b.ty) / 2; }
     const fz = MID_Y * 0.4 + by * 0.6;
-    wantPos.set(bx - 20, 14.5, fz);
-    wantLook.set(bx + 5, 0, MID_Y * 0.25 + by * 0.75);
+    wantPos.set(bx - 15.5, 10, fz);
+    wantLook.set(bx + 6, 0.5, MID_Y * 0.25 + by * 0.75);
   }
   camPos.lerp(wantPos, k); camLook.lerp(wantLook, k);
   camera.position.copy(camPos);
@@ -1509,6 +1560,7 @@ function drawOverlay() {
   if (G.screen === 'title' || G.screen === 'gameover') {
     drawHUD();
     G.screen === 'title' ? drawTitle() : drawGameOver();
+    if (!ATH) { ctx.fillStyle = '#ffd23f'; ctx.font = `bold 16px ${FONT2}`; ctx.textAlign = 'center'; ctx.fillText('LOADING PLAYERS ' + Math.round(athProgress * 100) + '%', W / 2, H - 40); }
     return;
   }
   drawRoutes3();
