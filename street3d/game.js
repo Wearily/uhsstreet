@@ -8,7 +8,6 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createFX } from './fx.js';
 import { createUI } from './ui.js';
 import { createAudio } from './audio.js';
-import { buildVenue } from './venue.js';
 import { dressAthlete } from './gear.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
@@ -1084,7 +1083,25 @@ const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
 // ---------- the lot ----------
 const PX = 24; // texture pixels per yard
-const fieldTexture = canvasTex(FIELD_LEN * PX, FIELD_W * PX, (g, w, h) => {
+// which venue: 'lot' (night street lot) or 'goode' (Paul Goode Field). V on the title screen switches.
+const VENUE_IDS = ['lot'], // 'goode' is unfinished (camera ends up behind the fence); add it back when fixed
+   VENUE_NAMES = { lot: 'LOT 9 - NIGHT', goode: 'PAUL GOODE FIELD' };
+let venueId = 'lot'; try { venueId = localStorage.getItem('uhs_venue') || 'lot'; } catch (e) {}
+if (!VENUE_IDS.includes(venueId)) venueId = 'lot';
+let venueMod = null;
+try { venueMod = await import(venueId === 'goode' ? './venue_goode.js' : './venue.js'); }
+catch (e) { console.warn('venue load failed, using lot', e); venueId = 'lot'; venueMod = await import('./venue.js'); }
+try { await Promise.race([document.fonts.load('64px Bungee'), new Promise(r => setTimeout(r, 2500))]); } catch (e) {}
+const venue = venueMod.buildVenue(scene, THREE, { FIELD_LEN, FIELD_W, EZ, renderer, font: FONT });
+let cheer = 0;
+addEventListener('keydown', e => {
+  if (e.code === 'KeyV' && G.screen === 'title') {
+    const n = VENUE_IDS[(VENUE_IDS.indexOf(venueId) + 1) % VENUE_IDS.length];
+    try { localStorage.setItem('uhs_venue', n); } catch (er) {}
+    location.reload();
+  }
+});
+function paintAsphalt(g, w, h) {
   g.fillStyle = '#3a3d41'; g.fillRect(0, 0, w, h);
   // patched asphalt
   for (let i = 0; i < 14; i++) {
@@ -1108,6 +1125,9 @@ const fieldTexture = canvasTex(FIELD_LEN * PX, FIELD_W * PX, (g, w, h) => {
     for (let j = 0; j < 8; j++) { x += (rnd() - 0.5) * 70; y += (rnd() - 0.5) * 70; g.lineTo(x, y); }
     g.stroke();
   }
+}
+const fieldTexture = canvasTex(FIELD_LEN * PX, FIELD_W * PX, (g, w, h) => {
+  if (venue.paintField) venue.paintField(g, w, h); else paintAsphalt(g, w, h);
   const spray = (x1, y1, x2, y2, wd, col = '#f4f1e8') => {
     g.strokeStyle = col;
     for (let i = 0; i < 4; i++) {
@@ -1173,11 +1193,6 @@ const lineMat = (c) => new THREE.MeshBasicMaterial({ color: c, transparent: true
 const losLine = new THREE.Mesh(new THREE.PlaneGeometry(0.22, FIELD_W), lineMat(0x3d8bff));
 const fdLine = new THREE.Mesh(new THREE.PlaneGeometry(0.22, FIELD_W), lineMat(0xffd23f));
 for (const l of [losLine, fdLine]) { l.rotation.x = -Math.PI / 2; l.position.set(0, 0.012, MID_Y); scene.add(l); }
-
-// ---------- venue (see venue.js): world, lighting, crowd ----------
-try { await Promise.race([document.fonts.load('64px Bungee'), new Promise(r => setTimeout(r, 2500))]); } catch (e) {}
-const venue = buildVenue(scene, THREE, { FIELD_LEN, FIELD_W, EZ, renderer, font: FONT });
-let cheer = 0;
 
 // ---------- players: rigged athletes (CC0 Quaternius mannequin + mocap clips) ----------
 let ATH = null, athProgress = 0;
