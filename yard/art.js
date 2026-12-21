@@ -69,7 +69,7 @@ function batch(root) {
 }
 export function pigskin(parent) {
   let b = group(parent);
-  oval(b, 0x9e3c20, 0, 0, 0, 0.105, 0.105, 0.183, 14);
+  oval(b, 0x9e3c20, 0, 0, 0, 0.105, 0.105, 0.183, 28);
   for (let s of [-1, 1])
     taper(b, cream, 0, 0, 0.103 * s, 0.09, 0.09, 0.017).rotation.x =
       Math.PI / 2;
@@ -84,18 +84,9 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { dressAthlete } from "../street3d/gear.js";
 import rig from "../street3d/assets/athlete.glb";
-import { cloth } from "./surfaces.js";
+import { denim, meshShorts } from "./tailoring.js";
 import { pants } from "./pants.js";
 import { sculpt } from "./face.js";
-const jeans = new T.Texture(cloth);
-jeans.needsUpdate = true;
-jeans.wrapT = jeans.wrapS = T.RepeatWrapping;
-const denim = new T.MeshStandardMaterial({
-  vertexColors: true,
-  map: jeans,
-  side: T.DoubleSide,
-  roughness: 0.94,
-});
 const asset = await new GLTFLoader().parseAsync(rig.buffer, "");
 const clips = new Map(asset.animations.map((c) => [c.name, c]));
 
@@ -109,10 +100,18 @@ export function athlete(scene, a, id, away) {
   const height = a.height / 36 / 1.83,
     bulk = (Math.sqrt(a.weight / 145) * 70) / a.height;
   model.scale.set(height * 1.14 * bulk ** 1.35, height, height * 1.09 * bulk);
+  const long = ![1, 4, 6, 8, 10, 13].includes(id);
+  const wash = id % 4;
   const team = {
     color: away ? 0xe4dccc : 0x211f26,
     trim: away ? 0x922237 : 0xf3b12f,
-    pants: away ? 0xb79564 : 0x49546a,
+    pants: long
+      ? (away
+          ? [0xab8860, 0x997255, 0x88725b, 0xc4ae85]
+          : [0x586887, 0x43495a, 0x464d60, 0x3c4b61])[wash]
+      : away
+        ? 0x932139
+        : 0x302f3a,
   };
   const skin = [0xb66036, 0x89432d, 0xc77b4e, 0x83432d][id % 4];
   const headCuts = [];
@@ -171,6 +170,7 @@ export function athlete(scene, a, id, away) {
   const player = {
     ...a,
     number: id + 1,
+    fit: T.MathUtils.clamp((a.weight - 140) / 40, -0.25, 0.9),
     skin,
     hair: 0x1c121c,
     style:
@@ -189,8 +189,8 @@ export function athlete(scene, a, id, away) {
   dressAthlete(T, {
     numbers: false,
     sculpt,
-    pants: pants(denim, id % 3 !== 1, new T.Color(team.pants)),
-    longPants: id % 3 !== 1,
+    pants: pants(long ? denim : meshShorts, long, new T.Color(team.pants)),
+    longPants: long,
     streetKit: jersey(player, team),
     root,
     skeleton,
@@ -313,7 +313,7 @@ export function athlete(scene, a, id, away) {
         ) {
           const tuck = p.secure ? 1 - p.secure / 0.31 : 1;
           grip.position.add(
-            new T.Vector3(0.044, 0.012 + 0.065 * tuck, 0.045 - 0.142 * tuck),
+            new T.Vector3(0.035, 0.012 + 0.058 * tuck, 0.045 - 0.108 * tuck),
           );
           return;
         }

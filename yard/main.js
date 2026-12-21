@@ -495,7 +495,9 @@ function showLabel(p, content, index) {
     icon.textContent = content[0];
     tag.replaceChildren(icon, content.split(" • ")[1]);
   }
-  point.set(p.x, p.slot === 0 ? 2.15 : 1.85, p.z).project(camera);
+  point
+    .set(p.x, p.height / 36 + p.elevation + (p.receiving ? 0.53 : 0.25), p.z)
+    .project(camera);
   tag.style.left = (point.x + 1) * 50 + "%";
   tag.style.top = (1 - point.y) * 50 + "%";
 }

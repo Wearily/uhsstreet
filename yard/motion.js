@@ -171,7 +171,7 @@ export function motion(skeleton, root, height) {
         drive * (p.truck ? -0.32 : 0.35),
       );
       turn(head, -0.12 * drive, 0.1 * Math.sin(t * 2));
-      arm(-1, -0.245, 1.17 + pump - 0.14 * drive, 0.29);
+      arm(-1, -0.286, 1.17 + pump - 0.14 * drive, 0.32);
       if (p.truck && p.move) arm(1, 0.19, 1.16, 0.3 + 0.28 * drive);
       return true;
     }

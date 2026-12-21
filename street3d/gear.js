@@ -539,7 +539,14 @@ export function dressAthlete(THREE, ctx) {
     }
     const shSet = new RegExp('shin' + sd + '|foot' + sd), knSet = new RegExp('shin' + sd + '|thigh' + sd), ftSet = triSet(M, new RegExp('foot' + sd + '|toe' + sd));
     if (!ctx.longPants) {
-    const legOn = style.legSide === (sd === 'l' ? 'left' : 'right') ? style.leg : 'none';
+    if (ctx.streetKit) {
+      // Knit knee sleeve bends with the leg underneath the loose shorts.
+      band({ A: sh, B: ft, t0: -0.17, t1: 0.18, rings: 9, sectors: 20,
+        round: 0.28, pad: k => 0.006 + 0.005 * Math.sin(k * Math.PI), set: knSet,
+        color: k => k > 0.92 ? col.accent : mix(col.black, col.grey, k * 0.21),
+        skin: { near: knSet } });
+    }
+    const legOn = !ctx.streetKit && style.legSide === (sd === 'l' ? 'left' : 'right') ? style.leg : 'none';
     if (legOn === 'kneepad') {
       band({ A: sh, B: ft, t0: -0.11, t1: 0.15, rings: 3, sectors: 12, pad: k => 0.011 + 0.008 * Math.sin(k * Math.PI), round: 0.5, set: knSet, color: k => (k > 0.3 && k < 0.7 ? col.grey : col.black), skin: 'shin' + sd });
     } else if (legOn === 'sleeve') {

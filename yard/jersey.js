@@ -1,3 +1,4 @@
+import { panels } from "./tailoring.js";
 import { cloth } from "./surfaces.js";
 import * as T from "three";
 
@@ -57,11 +58,12 @@ export function jersey(player, team) {
       print(String(player.number), 360, 245);
     }
     c.fillStyle = "#11141e";
-    c.fillRect(0, 0, 1024, 45);
+    c.fillRect(0, 0, 1024, 15);
     c.fillRect(0, 487, 1024, 25);
     c.fillStyle = "#" + new T.Color(team.trim).getHexString();
-    c.fillRect(0, 41, 1024, 8);
+    c.fillRect(0, 13, 1024, 4);
     c.fillRect(0, 480, 1024, 7);
+    panels(c, player, team);
     const map = new T.CanvasTexture(cv);
     map.colorSpace = T.SRGBColorSpace;
     map.anisotropy = 8;
@@ -70,7 +72,7 @@ export function jersey(player, team) {
       indices = [],
       si = [],
       sw = [];
-    const segments = 40;
+    const segments = 60;
     // Taper from a loose hem over the hips to the shoulders and ribbed neck.
     const rings = [
       [0.888, 0.21, 0.164],
@@ -81,7 +83,8 @@ export function jersey(player, team) {
       [1.18, 0.181, 0.14],
       [1.25, 0.2, 0.148],
       [1.34, 0.222, 0.159],
-      [1.41, 0.255, 0.159],
+      [1.385, 0.235, 0.161],
+      [1.415, 0.245, 0.162],
       [1.46, 0.235, 0.151],
       [1.49, 0.18, 0.134],
       [1.528, 0.116, 0.112],
@@ -107,11 +110,22 @@ export function jersey(player, team) {
         let fold =
           (0.002 + 0.005 * Math.max(0, 1.3 - y) * 3) * Math.sin(12 * t + y * 7);
         let v = (y - 0.888) / 0.657;
-        let neck = j >= 10 ? Math.max(0, Math.cos(t)) ** 16 * 0.068 : 0;
+        let neck = y >= 1.49 ? Math.max(0, Math.cos(t)) ** 16 * 0.068 : 0;
+        const chest = Math.exp(-(((y - 1.355) / 0.082) ** 2));
+        const belly = Math.exp(-(((y - 1.09) / 0.18) ** 2));
+        const fit = player.fit;
+        const bunch =
+          Math.max(0, 1 - Math.abs(y - 1.05) / 0.23) *
+          Math.sin(55 * y + Math.cos(t) * 4);
         pos.push(
-          (w + fold) * Math.sin(t),
+          (w + fold + 0.016 * fit * belly + 0.008 * chest + 0.004 * bunch) *
+            Math.sin(t),
           y - neck + 0.005 * Math.sin(t * 5 + y * 12),
-          (d + fold) * Math.cos(t) + 0.007,
+          (d + fold + 0.016 * fit * belly + 0.006 * bunch) * Math.cos(t) +
+            0.007 +
+            chest *
+              Math.max(0, Math.cos(t)) *
+              (0.014 + 0.011 * Math.sin(t * 3) ** 2),
         );
         uv.push(u, v);
         si.push(a.i, b.i, 0, 0);
