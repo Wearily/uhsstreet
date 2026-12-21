@@ -17,6 +17,7 @@
   #wrap { width: 100vw; height: 100vh; display: none; }
   #game { width: 100%; height: 100%; }
   small { color: #999; }
+  select { font: inherit; font-size: 16px; padding: 8px; margin-left: 8px; border-radius: 6px; }
 </style>
 </head>
 <body>
@@ -24,6 +25,16 @@
   <h1>UHS STREET</h1>
   <p>Load your NFL Street 3 (PSP) disc image to play.<br><small>The file stays on your computer. It is never uploaded.</small></p>
   <label class="btn">Choose .iso / .cso file<input id="file" type="file" accept=".iso,.cso,.pbp,.chd"></label>
+  <p><label>Render resolution
+    <select id="res">
+      <option value="480x272">1× 480×272 (original PSP)</option>
+      <option value="960x544">2× 960×544</option>
+      <option value="1440x816">3× 1440×816</option>
+      <option value="1920x1088" selected>4× 1920×1088 (HD)</option>
+      <option value="2400x1360">5× 2400×1360</option>
+      <option value="2880x1632">6× 2880×1632</option>
+      <option value="3840x2176">8× 3840×2176 (4K, needs a strong GPU)</option>
+    </select></label></p>
   <p><small>Or put it at <code>games/nfl-street-3.iso</code> and reload.</small></p>
   <p id="warn"></p>
 </div>
@@ -49,10 +60,16 @@
     window.EJS_DEBUG_XX = true;            // load the unminified emulator sources shipped in emulator/data/src
     window.EJS_disableAutoLang = true;
     window.EJS_color = '#ffd23f';
+    // Upscale the PSP's 480x272 output. PPSSPP re-renders the 3D at this size, so it's genuinely sharper, not stretched.
+    const res = document.getElementById('res').value;
+    try { localStorage.setItem('uhs_res', res); } catch (e) {}
+    window.EJS_defaultOptions = { ppsspp_internal_resolution: res, ppsspp_texture_filtering: 'Auto' };
     const s = document.createElement('script');
     s.src = 'emulator/data/loader.js';
     document.body.appendChild(s);
   }
+
+  try { const r = localStorage.getItem('uhs_res'); if (r) document.getElementById('res').value = r; } catch (e) {}
 
   document.getElementById('file').addEventListener('change', e => {
     const f = e.target.files[0];
