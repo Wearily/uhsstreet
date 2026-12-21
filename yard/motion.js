@@ -88,10 +88,21 @@ export function motion(skeleton, root, height) {
       // The near knee buckles first, then the trailing leg folds on impact.
       bend("L", fold * (wrap ? 0.46 : 0.32));
       bend("R", fold * (wrap ? 0.18 : 0.6));
-      turn(head, -0.23 * down, 0.12 * fold);
+      // Settle the feet onto the turf as the upper body is supported
+      // by the runner. Leave the outside knee bent underneath the hip.
+      if (wrap) {
+        hinge(bones["DEF-thighL"], -0.17 * down);
+        hinge(bones["DEF-thighR"], -0.36 * down);
+      }
+      turn(head, (wrap ? -0.43 : -0.23) * down, (wrap ? 0.42 : 0.12) * fold);
       if (wrap)
         for (const s of [-1, 1])
-          arm(s, 0.22 * s, 1.04 - 0.12 * fold, 0.55 - 0.18 * down);
+          arm(
+            s,
+            0.22 * s - 0.19 * down,
+            1.04 - 0.12 * fold,
+            0.55 - 0.18 * down,
+          );
       else {
         arm(-1, -0.12, 1.21, 0.26);
         arm(1, 0.065, 1.24, 0.29);

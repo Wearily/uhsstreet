@@ -235,10 +235,10 @@ export function athlete(scene, a, id, away) {
         : p.move && !holding && !p.stun
           ? T.MathUtils.smoothstep(0.4 - p.move, 0, 0.35)
           : 0;
-      const tilt = down * (p.wrapping ? 1.33 : -1.55) + dive * 1.03;
+      const tilt = down * (p.wrapping ? 1.26 : -1.55) + dive * 1.03;
       root.rotation.x = tilt;
       root.position.set(
-        0,
+        p.wrapping ? 0.26 * height * down : 0,
         (1 - Math.cos(tilt)) * (p.wrapping ? 0.21 : 0.225) * height -
           (ready && !holding && p.slot !== 3 && p.slot !== 4 ? 0.045 : 0),
         -Math.sin(tilt) * height * (dive ? 0.38 : p.wrapping ? 0.67 : 1.04),
