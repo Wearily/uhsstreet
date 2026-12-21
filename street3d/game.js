@@ -20,8 +20,15 @@ const VIEW_W = W / S, VIEW_H = (H - HUD_H) / S, M = 5;
 const FONT = '"Bungee", "Impact", sans-serif';
 const FONT2 = '"Barlow Condensed", "Arial Narrow", sans-serif';
 
-const TEAMS = window.ROSTER.teams;
-TEAMS.forEach(t => t.players.forEach(p => {
+const POOL = window.ROSTER.teams;            // every team in roster.js
+const TEAMS = [POOL[0], POOL[1]];            // the two teams playing right now
+let pick = [0, 1];
+const DIFFS = [
+  { name: 'ROOKIE', tackle: -0.12, think: 0.5, lag: 0.12, int: 0.6 },
+  { name: 'PRO',    tackle: 0,     think: 0,   lag: 0,    int: 1 },
+  { name: 'LEGEND', tackle: 0.1,   think: -0.4, lag: -0.1, int: 1.3 },
+];
+POOL.forEach(t => t.players.forEach(p => {
   p.img = null;
   if (p.photo) { const im = new Image(); im.onload = () => { p.img = im; }; im.src = p.photo; }
 }));
@@ -111,7 +118,7 @@ const G = {
   clock: GAME_TIME, suddenDeath: false, players: [], R: {}, ball: null, ctrl: null,
   offPlay: OFF_PLAYS[0], defPlay: DEF_PLAYS[0], menuSel: 0, hype: [0, 0], fire: [0, 0],
   liveT: 0, deadT: 0, next: null, banner: null, popups: [], camX: 0, camY: MID_Y - VIEW_H / 2,
-  shake: 0, slow: 0, hitAt: null, paused: false, qbThink: 2, lastHolderTeam: 0, presnapT: 0, stats: null, t: 0,
+  shake: 0, slow: 0, hitAt: null, paused: false, diff: 1, teamsVersion: 0, qbThink: 2, lastHolderTeam: 0, presnapT: 0, stats: null, t: 0,
 };
 
 function newGame() {
@@ -164,8 +171,8 @@ function setupPlay(preview) {
 
   const t = G.defPlay.type;
   R.DL.job = { type: 'rush' };
-  R.CB1.job = t === 'zone' ? { type: 'zone', x: L + 9, y: 8 } : { type: 'man', target: R.WR1, lag: rand(0.15, 0.4) };
-  R.CB2.job = t === 'zone' ? { type: 'zone', x: L + 9, y: 28 } : { type: 'man', target: R.WR2, lag: rand(0.15, 0.4) };
+  R.CB1.job = t === 'zone' ? { type: 'zone', x: L + 9, y: 8 } : { type: 'man', target: R.WR1, lag: Math.max(0.05, rand(0.15, 0.4) + (def !== G.user ? DIFFS[G.diff].lag : 0)) };
+  R.CB2.job = t === 'zone' ? { type: 'zone', x: L + 9, y: 28 } : { type: 'man', target: R.WR2, lag: Math.max(0.05, rand(0.15, 0.4) + (def !== G.user ? DIFFS[G.diff].lag : 0)) };
   R.LB.job = t === 'blitz' ? { type: 'rush' } : t === 'zone' ? { type: 'zone', x: L + 6, y: MID_Y } : { type: 'man', target: R.RB, lag: rand(0.2, 0.45) };
   R.S.job = t === 'blitz' ? { type: 'man', target: R.RB, lag: 0.3 } : { type: 'deep' };
 
@@ -174,7 +181,7 @@ function setupPlay(preview) {
   else G.ctrl = R.LB;
   G.liveT = 0;
   G.lastHolderTeam = off;
-  G.qbThink = rand(1.5, 2.7);
+  G.qbThink = rand(1.5, 2.7) + (G.offense !== G.user ? DIFFS[G.diff].think : 0);
   G.stats = { startX: L };
   if (!preview) {
     G.presnapT = 0;
@@ -672,6 +679,7 @@ function updateLive(dt) {
       if (G.fire[h.team] > 0) c *= 0.5;
       if (G.fire[o.team] > 0) c += 0.2;
       if (mode() === 'pocket') c += 0.2;
+      c += (o.team !== G.user ? 1 : -1) * DIFFS[G.diff].tackle;
       c = clamp(c, 0.08, 0.96);
       if (Math.random() < c) {
         h.stun = 9; h.downed = true; o.dive = 0; o.stun = 9; o.downed = true;
@@ -752,7 +760,15 @@ function update(dt) {
   G.shake = Math.max(0, G.shake - dt);
 
   if (G.screen === 'title') {
+    const n = POOL.length;
+    let ch = false;
+    if (hit('ArrowLeft', 'KeyA')) { do { pick[G.user] = (pick[G.user] + n - 1) % n; } while (pick[0] === pick[1]); ch = true; }
+    if (hit('ArrowRight', 'KeyD')) { do { pick[G.user] = (pick[G.user] + 1) % n; } while (pick[0] === pick[1]); ch = true; }
+    if (hit('ArrowUp', 'KeyW')) { do { pick[1 - G.user] = (pick[1 - G.user] + n - 1) % n; } while (pick[0] === pick[1]); ch = true; }
+    if (hit('ArrowDown', 'KeyS')) { do { pick[1 - G.user] = (pick[1 - G.user] + 1) % n; } while (pick[0] === pick[1]); ch = true; }
     if (hit('KeyT')) { G.user = 1 - G.user; SFX.menu(); }
+    for (let i = 0; i < DIFFS.length; i++) if (hit('Digit' + (i + 1))) { G.diff = i; SFX.menu(); }
+    if (ch) { TEAMS[0] = POOL[pick[0]]; TEAMS[1] = POOL[pick[1]]; G.teamsVersion = (G.teamsVersion || 0) + 1; setupPlay(true); SFX.menu(); }
     if (hit('Enter', 'Space', 'Click')) { SFX.menu(); newGame(); }
     return;
   }
@@ -1461,7 +1477,14 @@ scene.add(ballG);
 let spin = 0;
 const fx = createFX(scene, THREE);
 
+let seenTeams = 0;
 function syncScene(dt) {
+  if (seenTeams !== G.teamsVersion) {
+    seenTeams = G.teamsVersion;
+    for (const k in MODELS) { scene.remove(MODELS[k].root); delete MODELS[k]; }
+    for (const k in ezTexCache) delete ezTexCache[k];
+    ezOffense = -1;
+  }
   updateEndzones();
   const live = G.screen !== 'title' && G.screen !== 'gameover';
   losLine.visible = fdLine.visible = live;
@@ -1601,7 +1624,12 @@ function drawOverlay() {
   ctx.setTransform(hudScale, 0, 0, hudScale, 0, 0);
   ctx.clearRect(0, 0, W, H);
   if (G.screen === 'title' || G.screen === 'gameover') {
-    if (G.screen === 'title') { if (!ATH) { UI.drawLoading(athProgress); return; } UI.drawTitle(); }
+    if (G.screen === 'title') { if (!ATH) { UI.drawLoading(athProgress); return; } UI.drawTitle();
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `italic 800 15px ${FONT2}`;
+      const tip = '◀ ▶  YOUR TEAM     ▲ ▼  OPPONENT     1 2 3  DIFFICULTY: ' + DIFFS[G.diff].name;
+      const tw = ctx.measureText(tip).width + 28;
+      ctx.fillStyle = 'rgba(10,10,14,.8)'; ctx.fillRect(W / 2 - tw / 2, 546, tw, 24);
+      ctx.fillStyle = '#ffd23f'; ctx.fillText(tip, W / 2, 558.5); }
     else UI.drawGameOver();
     return;
   }
