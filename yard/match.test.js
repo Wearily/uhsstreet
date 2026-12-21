@@ -20,7 +20,7 @@ test("all 15 players are selectable with their original ratings", () => {
   assert.equal(players[10].hands, 0);
 });
 test("a first down resets the count and a fourth down stop flips the field", () => {
-  const g = new Match();
+  const g = new Match(lineup, Math.random, false);
   g.down = 3;
   g.end("Tackled", 16);
   assert.deepEqual([g.down, g.spot, g.marker], [1, 16, 26]);
@@ -33,7 +33,7 @@ test("a first down resets the count and a fourth down stop flips the field", () 
   assert.equal(g.carrier.team, 1);
 });
 test("crossing the line permanently closes the pass window", () => {
-  const g = new Match();
+  const g = new Match(lineup, Math.random, false);
   g.action(" ");
   g.carrier.z = 6;
   g.step(1 / 90);
@@ -42,7 +42,7 @@ test("crossing the line permanently closes the pass window", () => {
   assert.equal(g.flight, null);
 });
 test("contact near the goal line leaves a playable snap, safeties and touchdowns award the correct team", () => {
-  const g = new Match();
+  const g = new Match(lineup, Math.random, false);
   g.end("Sack", 0.1);
   g.setup();
   assert.ok(g.carrier.z > 0);
@@ -160,4 +160,99 @@ test("five-star accuracy removes scatter and six adds lead for a moving target",
   assert.equal(pass(5, 0), pass(5, 1));
   assert.ok(pass(6, 0) > pass(5, 0));
   assert.ok(pass(4, 0) < pass(4, 1));
+});
+
+test("house drives start at zero, sacks cannot score and yardage never resets downs", () => {
+  const g = new Match();
+  assert.equal(g.spot, 0);
+  g.end("Sack", -3);
+  assert.deepEqual([g.spot, g.down, ...g.score], [0, 2, 0, 0]);
+  g.setup();
+  g.end("Tackled", 25);
+  assert.deepEqual([g.spot, g.down, g.marker], [25, 3, 60]);
+  g.setup();
+  g.end("Tackled", 42);
+  g.setup();
+  g.end("Tackled", 58);
+  assert.deepEqual([g.attack, g.spot, g.down], [1, 2, 1]);
+  g.setup();
+  g.end("", 60);
+  assert.deepEqual([g.attack, g.spot, g.down, ...g.score], [0, 0, 1, 0, 7]);
+});
+
+test("a keeper is charged at snap only once per possession", () => {
+  const g = new Match();
+  g.action("r");
+  g.action("1");
+  assert.ok(!g.keeper && !g.runUsed);
+  g.action("r");
+  g.action(" ");
+  g.action("1");
+  assert.ok(!g.flight && g.runUsed);
+  g.end("Tackled", 9);
+  g.setup();
+  g.action("r");
+  assert.ok(!g.keeper);
+  g.end("Picked off", 9, true);
+  g.setup();
+  assert.ok(!g.runUsed);
+});
+test("a delayed blitz opens the line without using a keeper", () => {
+  const g = new Match(lineup, () => 0.95);
+  g.action(" ");
+  for (let i = 0; i < 80; i++) g.step(1 / 90, 0, 1);
+  assert.equal(g.carrier.z, 0);
+  assert.ok(!g.crossed);
+  g.startBlitz();
+  g.step(1 / 90, 0, 1);
+  assert.ok(g.crossed && !g.runUsed);
+  g.action("2");
+  assert.ok(!g.flight);
+});
+test("defense can call a rush mid-play or cross the line itself", () => {
+  for (const manual of [true, false]) {
+    const g = new Match(lineup, () => 0.9);
+    g.attack = 1;
+    g.setup();
+    g.action(" ");
+    g.step(1 / 90);
+    assert.ok(!g.blitz);
+    if (manual) g.user.z = -0.1;
+    else g.action("b");
+    g.step(1 / 90);
+    assert.ok(g.blitz);
+  }
+});
+test("protection buys time against the same rush; releasing makes the center eligible", () => {
+  function sack(release) {
+    const g = new Match(lineup, () => 0.1);
+    if (release) g.action("4");
+    g.action(" ");
+    if (!release) {
+      g.action("4");
+      assert.ok(!g.flight);
+    }
+    for (let i = 0; i < 500 && g.phase === "live"; i++) g.step(1 / 90);
+    assert.equal(g.note, "Sack");
+    return g.time;
+  }
+  assert.ok(sack(false) > sack(true) + 1);
+});
+test("both throws lead receivers through the cut and preserve momentum", () => {
+  for (const slot of [1, 2, 3, 4]) {
+    function throwPass(lob) {
+      const g = new Match(lineup, () => 0.5);
+      for (const d of g.def) d.z = 42; // Isolate receiver timing from coverage.
+      g.action("4");
+      g.action(" ");
+      for (let i = 0; i < 45; i++) g.step(1 / 90);
+      g.action(String(slot), lob);
+      const f = g.flight;
+      while (g.flight) g.step(1 / 90);
+      assert.equal(g.carrier.slot, slot);
+      assert.ok(Math.hypot(g.carrier.vx, g.carrier.vz) > 3);
+      return f.duration;
+    }
+    assert.ok(throwPass(true) > throwPass(false));
+  }
 });

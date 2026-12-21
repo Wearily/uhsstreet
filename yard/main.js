@@ -8,10 +8,10 @@ import { west } from "./west.js";
 import {
   LENGTH,
   EDGE,
-  WIDE,
   players,
   lineup,
   Match,
+  ballAt,
   calls,
   clamp,
 } from "./match.js";
@@ -23,6 +23,7 @@ let mode = "home",
   game,
   ids = [...lineup],
   picked = -1,
+  house = true,
   menuIndex = 0,
   close = false,
   keys = new Set(),
@@ -103,7 +104,7 @@ function menu() {
   labels.innerHTML = "";
   picked = -1;
   ui.innerHTML = `<section id="home"><div id="intro">${wordmark()}</div>
-  <nav>${button("Play now", "play")}${button("Lineups", "teams")}${button("How to play", "help")}</nav>
+  <nav>${button("Play now", "play")}${button("Lineups", "teams")}${button("How to play", "help")}${button(house ? "Our ruleset" : "Classic rules", "rules")}</nav>
   ${profile()}<footer><i>Enter</i> Select &nbsp; <i>↑ ↓</i> Menu &nbsp; <i>← →</i> Player</footer></section>`;
   highlight(menuIndex);
   ui.querySelectorAll("nav button").forEach(
@@ -175,13 +176,17 @@ function help(paused = false) {
   ui.innerHTML =
     '<div class="modal"><h2>' +
     (paused ? "Timeout" : "Street rules") +
-    "</h2><p>First to 21 wins. Gain 10 yards in four downs. Touchdowns score 7. The side walls keep the ball live.</p><p><b>1 / 2 / 3</b> &nbsp; Choose a play before the snap<br><b>Space</b> &nbsp; Snap or skip result<br><b>WASD / Arrows</b> &nbsp; Move &nbsp; <b>Shift</b> &nbsp; Sprint</p><p><b>Offense</b> &nbsp; Run or throw with 1 / 2 / 3 before crossing the blue line. Space to juke or spring off a wall, Q to truck.</p><p><b>Defense</b> &nbsp; Run toward the carrier for a tackle. E switches defenders. Space dives.</p><p><b>F</b> &nbsp; Spend full heat for a speed and contact boost. &nbsp; <b>C</b> &nbsp; Toggle close runs and tackles &nbsp; <b>Esc</b> &nbsp; Pause</p>" +
+    "</h2><p>First to 21 wins. Touchdowns score 7. " +
+    (house
+      ? "Four downs to score from your zero after a score. No safeties. R calls one QB run per drive. A blitz unlocks free scrambles."
+      : "Gain 10 yards in four downs. Safeties score 2.") +
+    "</p><p><b>1 / 2 / 3</b> &nbsp; Pick a play. 4 toggles a center route before the snap<br><b>Space</b> &nbsp; Snap or skip result<br><b>WASD / Arrows</b> &nbsp; Move &nbsp; <b>Shift</b> &nbsp; Sprint</p><p><b>Offense</b> &nbsp; Throw with 1 / 2 / 3 or 4 (released center) before crossing the blue line. Hold Shift for a lob. Space to juke or spring off a wall, Q to truck.</p><p><b>Defense</b> &nbsp; B sends the lineman at any time. Crossing the line also starts a blitz. E switches defenders. Space dives.</p><p><b>F</b> &nbsp; Spend full heat for a speed and contact boost. &nbsp; <b>C</b> &nbsp; Toggle close runs and tackles &nbsp; <b>Esc</b> &nbsp; Pause</p>" +
     button(paused ? "Resume" : "Back", "back", "primary") +
     (paused ? button("Quit match", "quit") : "") +
     "</div>";
 }
 function start() {
-  game = new Match(ids);
+  game = new Match(ids, Math.random, house);
   mode = "play";
   signature = "";
   keys.clear();
@@ -192,6 +197,10 @@ ui.onclick = (e) => {
   if (!id) return;
   sound();
   beep(440);
+  if (id === "rules") {
+    house = !house;
+    menu();
+  }
   if (id === "play") start();
   if (id === "help") help();
   if (id === "teams") teams();
@@ -244,7 +253,7 @@ onkeydown = (e) => {
       close = !close;
       signature = "";
     }
-    game.action(k);
+    game.action(k, e.shiftKey);
     if (k === " ") beep(180);
   } else if (mode === "home" && (k === "enter" || k === " ")) {
     e.preventDefault();
@@ -268,6 +277,10 @@ function hud() {
     g.phase,
     g.note,
     g.call,
+    g.keeper,
+    g.runUsed,
+    g.release,
+    g.blitz,
     g.crossed,
     p.id,
     g.passed,
@@ -298,20 +311,34 @@ function hud() {
             button(
               diagram(i, g.attack) + (i + 1) + " " + v,
               "key" + (i + 1),
-              g.call === i ? "chosen" : "",
+              !g.keeper && g.call === i ? "chosen" : "",
             ),
           )
-          .join("") + button("[Space] Snap", "key ")
+          .join("") +
+        (!g.attack && !g.keeper
+          ? button(
+              g.release ? "4 C Route" : "4 C Block",
+              "key4",
+              g.release ? "chosen" : "",
+            )
+          : "") +
+        (!g.attack && house && !g.runUsed
+          ? button("R Keeper", "keyr", g.keeper ? "chosen" : "")
+          : "") +
+        button("[Space] Snap", "key ")
       : g.phase === "dead"
         ? "Space • Next play"
         : g.attack
-          ? "E Switch &nbsp; Space Dive &nbsp; Shift Sprint"
-          : !g.passed && !g.crossed
-            ? "1 / 2 / 3 Pass &nbsp; Shift Sprint &nbsp; Space Juke"
+          ? (!g.blitz && !g.passed && !g.crossed ? "B Blitz &nbsp; " : "") +
+            "E Switch &nbsp; Space Dive &nbsp; Shift Sprint"
+          : !g.keeper && !g.passed && !g.crossed
+            ? (g.release ? "1 / 2 / 3 / 4" : "1 / 2 / 3") +
+              " Pass · Shift Lob &nbsp; " +
+              (house && !g.blitz ? "QB behind line" : "Scramble open")
             : "Space Juke &nbsp; Q Truck &nbsp; Shift Sprint";
     ui.innerHTML =
       `<section id="score"><div class="side crew ${g.attack ? "" : "possession"}">Crew <strong>${g.score[0]}</strong></div>
-      <div class="down"><small>${g.attack ? "DEFENSE" : "OFFENSE"}  /  TO 21</small><div>${["", "1st", "2nd", "3rd", "4th"][g.down]} & ${g.marker === LENGTH ? "Goal" : Math.ceil(g.marker - g.spot)}</div></div>
+      <div class="down"><small>${g.attack ? "DEFENSE" : "OFFENSE"}  /  TO 21</small><div>${["", "1st", "2nd", "3rd", "4th"][g.down]} & ${house ? Math.ceil(LENGTH - g.spot) + " YD" : g.marker === LENGTH ? "Goal" : Math.ceil(g.marker - g.spot)}</div></div>
       <div class="side rivals ${g.attack ? "possession" : ""}"><strong>${g.score[1]}</strong> Rivals</div></section>
       <div id="pause">${button(close ? "C · Close" : "C · Wide", "camera")}${button("II", "pause")}</div><div id="bottom">` +
       info +
@@ -360,7 +387,7 @@ const scrimmage = line(0x32cfff),
 scene.add(ring);
 ring.rotation.x = -Math.PI / 2;
 const point = new T.Vector3();
-const routes = Array.from({ length: 3 }, () => {
+const routes = Array.from({ length: 4 }, () => {
   let line = new T.Line(
     new T.BufferGeometry(),
     new T.LineDashedMaterial({
@@ -374,16 +401,18 @@ const routes = Array.from({ length: 3 }, () => {
 });
 function preview(g) {
   for (let [i, line] of routes.entries()) {
-    line.visible = mode === "play" && g.phase === "ready" && !g.attack;
+    line.visible =
+      mode === "play" &&
+      g.phase === "ready" &&
+      !g.attack &&
+      !g.keeper &&
+      (i < 3 || g.release);
     if (!line.visible) continue;
     let p = g.off[i + 1],
       side = i === 0 ? -1 : 1;
     let points = [[p.x, p.z]];
     if (i < 2) points.push([p.x, p.z + 4]);
-    points.push([
-      i === 2 ? WIDE : side * [1, WIDE, -WIDE][g.call],
-      g.spot + (i === 2 ? 5 : g.call === 2 ? 9 : 24),
-    ]);
+    points.push(g.route(p, 1));
     line.geometry.setFromPoints(
       points.map(([x, z]) => new T.Vector3(x, 0.03, Math.min(z, LENGTH + 2))),
     );
@@ -444,9 +473,7 @@ function draw(dt) {
       u = g.user;
     camera.clearViewOffset();
 
-    let goal = f ? f.age / f.duration : 0;
-    let x = f ? T.MathUtils.lerp(f.x, f.tx, goal) : c.x,
-      z = f ? T.MathUtils.lerp(f.z, f.tz, goal) : c.z;
+    const { x, y, z } = f ? ballAt(f) : c;
     trackPlay(camera, g, x, z, close, dt);
     marker.visible =
       scrimmage.visible =
@@ -454,6 +481,7 @@ function draw(dt) {
         g.phase === "ready" || g.phase === "live";
     ring.position.set(u.x, 0.029, u.z);
     scrimmage.position.set(0, 0.018, g.spot);
+    if (house) marker.visible = false;
     marker.position.set(0, 0.018, g.marker);
     let count = 0;
     for (let p of g.all) {
@@ -477,7 +505,8 @@ function draw(dt) {
           Math.atan2(
             Math.sin(angle - m.root.rotation.y),
             Math.cos(angle - m.root.rotation.y),
-          ) * 0.3;
+          ) *
+          (1 - Math.exp(-dt * 18));
       p.wrapping = p === g.tackler;
       p.celebrate =
         g.phase === "dead" && g.note.includes("Touchdown") && p === c;
@@ -487,10 +516,11 @@ function draw(dt) {
         if (
           !g.attack &&
           !g.passed &&
+          !g.keeper &&
           !g.crossed &&
           g.off.includes(p) &&
           p.slot > 0 &&
-          p.slot < 4
+          p.slot < (g.release ? 5 : 4)
         )
           showLabel(p, p.slot + " • " + p.name, count++);
         else if (p === u || (p === c && !f)) showLabel(p, p.name, count++);
@@ -499,13 +529,13 @@ function draw(dt) {
     while (labels.children.length > count) labels.lastChild.remove();
     if (f) {
       scene.add(ball);
-      ball.position.set(
-        x,
-        T.MathUtils.lerp(f.release, f.arrival, goal) +
-          5.364 * f.duration ** 2 * goal * (1 - goal),
-        z,
+      ball.position.set(x, y, z);
+      ball.rotation.set(
+        0,
+        Math.atan2(f.tx - f.x, f.tz - f.z),
+        clock * 26,
+        "YXZ",
       );
-      ball.rotation.set(clock * 13, 0, 0);
       ball.scale.setScalar(1.42);
     } else ball.scale.setScalar(1);
     if (mode === "play") hud();

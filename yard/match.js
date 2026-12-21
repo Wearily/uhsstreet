@@ -29,8 +29,59 @@ export function contact(c, d) {
     (d.height - c.height) * 0.006
   );
 }
+const routeRate = (p) => 0.75 + p.route * 0.045;
+function steer(p, tx, tz, rate, dt) {
+  const speed =
+    ((4.25 + p.speed * 0.57) * rate * (p.boost ? 1.34 : 1)) /
+    Math.max(0.7, Math.hypot(tx - p.x, tz - p.z));
+  const dx = (tx - p.x) * speed - p.vx,
+    dz = (tz - p.z) * speed - p.vz;
+  const blend = Math.min(
+    1,
+    (dt * handling(p) * (10 + p.accel * 2.5 + p.agility * 1.4)) /
+      Math.max(0.001, Math.hypot(dx, dz)),
+  );
+  if (p.stun) {
+    p.vx *= 0.94;
+    p.vz *= 0.94;
+  } else if (!p.move) {
+    p.vx += dx * blend;
+    p.vz += dz * blend;
+  }
+}
+// Share overlap according to mass. Leave carrier contact to the tackle solver.
+function separate(all, c) {
+  for (let i = 0; i < all.length; i++)
+    for (let j = i + 1; j < all.length; j++) {
+      const a = all[i],
+        b = all[j];
+      if (a.stun || b.stun || a === c || b === c) continue;
+      const gap = distance(a, b),
+        overlap = 0.62 * Math.sqrt((a.weight + b.weight) / 300) - gap;
+      if (overlap <= 0) continue;
+      const dx = gap ? (a.x - b.x) / gap : 1,
+        dz = gap ? (a.z - b.z) / gap : 0;
+      for (const p of [a, b]) {
+        const shift =
+          (overlap * (p === a ? b.weight : -a.weight)) / (a.weight + b.weight);
+        p.x = clamp(p.x + dx * shift, -EDGE, EDGE);
+        p.z = clamp(p.z + dz * shift, -4, LENGTH + END - 1);
+      }
+    }
+}
+export function ballAt(f) {
+  const u = clamp(f.age / f.duration, 0, 1);
+  return {
+    x: f.x + (f.tx - f.x) * u,
+    z: f.z + (f.tz - f.z) * u,
+    y:
+      f.release +
+      (f.arrival - f.release) * u +
+      5.364 * f.duration ** 2 * u * (1 - u),
+  };
+}
 export class Match {
-  constructor(ids = lineup, random = Math.random) {
+  constructor(ids = lineup, random = Math.random, house = true) {
     this.random = random;
     this.all = ids.slice(0, 10).map((id, i) => ({
       ...players[id],
@@ -41,9 +92,11 @@ export class Match {
     this.score = [0, 0];
     this.heat = 0;
     this.attack = 0;
-    this.spot = 5;
+    this.house = house;
+    this.runUsed = false;
+    this.spot = house ? 0 : 5;
     this.down = 1;
-    this.marker = 15;
+    this.marker = house ? LENGTH : 15;
     this.call = 0;
     this.setup();
   }
@@ -84,10 +137,14 @@ export class Match {
         energy: 1,
         cool: 0,
         blocking: false,
+        engaged: 0,
       });
     });
-    this.off[0].z = Math.max(0.25, this.spot - 3);
-    this.off[3].z = Math.max(0.5, this.spot - 2);
+    this.keeper = this.release = this.blitz = false;
+    this.blitzAt = Infinity;
+    this.axis = 0;
+    if (!this.house) this.off[0].z = Math.max(0.25, this.spot - 3);
+    if (!this.house) this.off[3].z = Math.max(0.5, this.spot - 2);
     this.crossed = false;
     this.carrier = this.off[0];
     this.user = this.attack ? this.def[this.call === 1 ? 0 : 3] : this.carrier;
@@ -97,25 +154,49 @@ export class Match {
     this.passed = false;
     this.note = "";
   }
-  action(k) {
+  action(k, lob = false) {
     if (this.phase === "dead" && k === " ") {
       this.setup();
       return;
     }
     if (this.phase === "ready") {
+      if (!this.attack && k === "r" && this.house && !this.runUsed)
+        this.keeper = !this.keeper;
+      if (!this.attack && k === "4" && !this.keeper)
+        this.release = !this.release;
       if ("123".includes(k)) {
+        this.keeper = false;
         this.call = +k - 1;
         if (this.attack) this.user = this.def[this.call === 1 ? 0 : 3];
       }
       if (k === " ") {
         this.phase = "live";
-        this.cpuCall = Math.floor(this.random() * 3);
+        this.cpuCall = Math.min(2, Math.floor(this.random() * 3));
+        if (this.attack) {
+          this.keeper = this.house && !this.runUsed && this.random() < 0.2;
+          this.release = !this.keeper && this.random() < 0.29;
+          if (this.call === 1) this.startBlitz();
+        } else {
+          const roll = this.random();
+          this.blitzAt =
+            roll < 0.32
+              ? 0
+              : roll < 0.82
+                ? 0.65 + this.random() * 2.7
+                : Infinity;
+          if (!this.blitzAt) this.startBlitz();
+        }
+        if (this.keeper) {
+          this.runUsed = true;
+          this.release = false;
+        }
       }
       return;
     }
     if (this.phase !== "live") return;
     if (!this.attack && this.flight) return;
     let p = this.user;
+    if (this.attack && k === "b") this.startBlitz();
     if (this.attack && k === "e") {
       let options = this.def.filter((d) => d !== p && !d.stun);
       if (options.length)
@@ -123,7 +204,7 @@ export class Match {
       return;
     }
     if (p.stun || (this.flight && !this.attack)) return;
-    if (!this.attack && "123".includes(k)) this.pass(+k);
+    if (!this.attack && "1234".includes(k)) this.pass(+k, lob);
     if (k === "f" && this.heat >= 100) {
       p.boost = 2;
       this.heat = 0;
@@ -154,31 +235,75 @@ export class Match {
     this.note = t;
     this.until = this.time + 0.85;
   }
-  pass(i) {
-    let p = this.carrier,
+  startBlitz() {
+    if (this.blitz || this.passed || this.crossed) return;
+    this.blitz = true;
+    this.message(this.attack ? "Blitz" : "Blitz • Scramble open");
+  }
+  targets() {
+    return this.off.slice(1, this.release ? 5 : 4);
+  }
+  route(p, time) {
+    const side = p.slot === 1 ? -1 : 1,
+      call = this.attack ? this.cpuCall : this.call;
+    if (p.slot === 4) return [-6, Math.min(this.spot + 11, LENGTH + 2)];
+    if (p.slot === 3) return [WIDE, Math.min(this.spot + 5, LENGTH + 2)];
+    return [
+      side * (call === 1 || time < 0.65 ? WIDE : call === 0 ? 1 : -WIDE),
+      Math.min(LENGTH + 2, this.spot + (call === 2 ? 9 : 24)),
+    ];
+  }
+  // Integrate the same route and acceleration used on the field, including
+  // the break. Solve flight time again as the target moves downfield.
+  lead(t, duration) {
+    const r = { ...t };
+    for (let age = 0; age < duration; age += 1 / 45) {
+      const dt = Math.min(1 / 45, duration - age);
+      const [x, z] = this.route(r, this.time + age);
+      steer(r, x, z, routeRate(r), dt);
+      r.x += r.vx * dt;
+      r.z += r.vz * dt;
+    }
+    return r;
+  }
+  pass(i, lob = false) {
+    const p = this.carrier,
       t = this.off[i];
-    if (this.passed || this.crossed || p.z > this.spot || this.flight) return;
-    let duration = 0.16 + distance(p, t) / (18 + p.arm * 2.5);
+    if (
+      this.keeper ||
+      !this.targets().includes(t) ||
+      this.passed ||
+      this.crossed ||
+      p.z > this.spot ||
+      this.flight
+    )
+      return;
+    const speed = (19 + p.arm * 2.75) * (lob ? 0.72 : 1);
+    let duration = 0.12 + distance(p, t) / speed,
+      aim;
+    for (let j = 0; j < 3; j++) {
+      aim = this.lead(t, duration);
+      duration = 0.12 + distance(p, aim) / speed;
+    }
     // Full accuracy removes random scatter. A bonus star adds better receiver lead.
-    const spread = Math.max(0, BASE_STARS - p.accuracy) * 0.38;
+    const spread =
+      Math.max(0, BASE_STARS - p.accuracy) * (0.15 + 0.24 * duration);
     const bonus = p.accuracy > BASE_STARS;
     this.flight = {
       target: t,
+      challenged: new Set(),
+      lob,
       release: (p.height / 36) * 0.87,
       arrival: (t.height / 36) * 0.81,
       x: p.x,
       z: p.z,
       tx: clamp(
-        t.x +
-          t.vx * duration * (bonus ? 0.94 : 0.72) +
-          spread * (this.random() * 2 - 1),
+        aim.x + (bonus ? 0.045 * aim.vx : 0) + spread * (this.random() * 2 - 1),
         -EDGE,
         EDGE,
       ),
       tz: clamp(
-        t.z +
-          t.vz * duration * (bonus ? 0.98 : 0.85) +
-          spread * (this.random() * 2 - 1),
+        aim.z + (bonus ? 0.045 * aim.vz : 0) + spread * (this.random() * 2 - 1),
         -4,
         LENGTH + END - 1,
       ),
@@ -196,16 +321,17 @@ export class Match {
       p.vz = 0;
       p.blocking = false;
     }
-    if (z >= LENGTH || z <= 0) {
+    if (this.house) z = Math.max(0, z);
+    if (z >= LENGTH || (!this.house && z <= 0)) {
       let td = z >= LENGTH;
       this.score[td ? this.attack : 1 - this.attack] += td ? 7 : 2;
       label = td ? "Touchdown +7" : "Safety +2";
       turn = true;
-      z = LENGTH - 5;
+      z = this.house ? LENGTH : LENGTH - 5;
       if (Math.max(...this.score) >= 21) this.phase = "over";
-    } else if (!turn && z >= this.marker) {
+    } else if (!this.house && !turn && z >= this.marker) {
       this.down = 1;
-      this.marker = Math.min(LENGTH, z + 10);
+      this.marker = this.house ? LENGTH : Math.min(LENGTH, z + 10);
       label = "First down";
     } else if (!turn && ++this.down > 4) {
       turn = true;
@@ -213,9 +339,10 @@ export class Match {
     }
     if (turn) {
       this.attack = 1 - this.attack;
-      z = clamp(LENGTH - z, 1, LENGTH - 1);
+      this.runUsed = false;
+      z = clamp(LENGTH - z, this.house ? 0 : 1, LENGTH - 1);
       this.down = 1;
-      this.marker = Math.min(LENGTH, z + 10);
+      this.marker = this.house ? LENGTH : Math.min(LENGTH, z + 10);
     }
     this.spot = z;
     this.note = label;
@@ -237,22 +364,25 @@ export class Match {
     this.axis = x;
     if (this.until < this.time) this.note = "";
     let c = this.carrier,
-      f = this.flight,
-      call = this.attack ? this.cpuCall : this.call;
-    if (!this.passed && c.z > this.spot) this.crossed = true;
+      f = this.flight;
+    if (!this.attack && this.time >= this.blitzAt) this.startBlitz();
+    if (
+      !this.passed &&
+      c.z > this.spot &&
+      (!this.house || this.keeper || this.blitz)
+    )
+      this.crossed = true;
     if (
       this.attack &&
+      !this.keeper &&
       !this.crossed &&
       !this.passed &&
       this.time > 1.55 + (BASE_STARS - c.awareness) * 0.12
     ) {
-      let open = this.off
-        .slice(1, 4)
-        .sort(
-          (a, b) =>
-            distance(nearest(this.def, b), b) -
-            distance(nearest(this.def, a), a),
-        );
+      let open = this.targets().sort(
+        (a, b) =>
+          distance(nearest(this.def, b), b) - distance(nearest(this.def, a), a),
+      );
       if (
         distance(nearest(this.def, open[0]), open[0]) > 1.3 ||
         this.time > 2.6
@@ -273,11 +403,18 @@ export class Match {
         tz += z;
         run = sprint;
       } else if (f && p === f.target) {
-        tx = f.tx;
-        tz = f.tz;
-        run = true;
+        [tx, tz] = this.route(p, this.time);
+        rate = routeRate(p);
       } else if (p === c) {
-        if ((this.passed || this.crossed) && !f) {
+        if (
+          (this.keeper ||
+            this.passed ||
+            this.crossed ||
+            (this.blitz &&
+              this.time > 0.55 &&
+              distance(nearest(this.def, c), c) < 3)) &&
+          !f
+        ) {
           let d = nearest(
             this.def.filter((a) => a.z >= p.z - 1).length
               ? this.def.filter((a) => a.z >= p.z - 1)
@@ -291,53 +428,55 @@ export class Match {
           );
           tz += 4;
           run = true;
-        } else if (!f && this.time > 2) {
+        } else if (!f && this.time > 2 && (this.blitz || !this.house)) {
           tz += 2;
           tx += 1;
         }
       } else if (p.team === this.attack) {
-        if (p.slot === 4 || (this.passed && !f) || c.z > this.spot + 0.5) {
-          let d = nearest(this.def, p);
-          tx = d.x;
-          tz = d.z - 0.85;
-          p.blocking = true;
+        if (
+          (p.slot === 4 && !this.release) ||
+          this.keeper ||
+          (this.passed && !f) ||
+          this.crossed
+        ) {
+          const pocket = !this.crossed && !this.passed && !this.keeper;
+          const d = pocket ? nearest(this.def, c) : nearest(this.def, p);
+          if (pocket) {
+            // Mirror the rush across the front of the pocket, never chase
+            // a dropping lineman upfield and leave the quarterback exposed.
+            tx = clamp(d.x, c.x - 3, c.x + 3);
+            tz = clamp(d.z - 0.86, c.z + 0.8, this.spot + 0.45);
+          } else {
+            tx = d.x;
+            tz = d.z - 0.76;
+          }
+          p.blocking = distance(p, d) < 1.25;
         } else {
-          const side = p.slot === 1 ? -1 : 1;
-          tx =
-            p.slot === 3
-              ? WIDE
-              : side *
-                (call === 1
-                  ? WIDE
-                  : this.time < 0.65
-                    ? WIDE
-                    : call === 0
-                      ? 1
-                      : -WIDE);
-          tz = Math.min(
-            LENGTH + 2,
-            this.spot + (p.slot === 3 ? 5 : call === 2 ? 9 : 24),
-          );
-          rate = 0.75 + p.route * 0.045;
+          [tx, tz] = this.route(p, this.time);
+          rate = routeRate(p);
         }
       } else {
         let a = this.off[p.slot];
         if (f) {
-          let read = f.age > 0.45 - p.awareness * 0.05;
+          let read = f.age > 0.53 - p.awareness * 0.05;
           tx = read ? f.tx : a.x;
           tz = read ? f.tz : a.z + 1;
           run = read;
         } else if (
           this.passed ||
-          c.z > this.spot ||
-          p.slot === 4 ||
-          (this.attack === 0 && this.time > 3.5) ||
-          (p.slot === 3 && (this.attack ? this.call === 1 : this.time > 1.95))
+          this.crossed ||
+          this.keeper ||
+          (this.blitz && p.slot === 4)
         ) {
-          tx = c.x + c.vx * 0.055 * p.awareness;
-          tz = c.z + c.vz * 0.04 * p.awareness;
+          const lead =
+            clamp(distance(p, c) / 11, 0.04, 0.68) * (0.46 + 0.1 * p.awareness);
+          tx = clamp(c.x + c.vx * lead, -EDGE, EDGE);
+          tz = c.z + c.vz * lead;
           run = true;
           rate = 1.06;
+        } else if (p.slot === 4) {
+          tx = this.release ? a.x : clamp(c.x, -4, 4);
+          tz = this.release ? a.z + 1 : this.spot + 2;
         } else if (p.slot === 0 || (this.attack && this.call === 2)) {
           tx =
             p.slot === 0
@@ -353,33 +492,25 @@ export class Match {
         }
       }
       let len = Math.hypot(tx - p.x, tz - p.z);
-      let speed =
-        ((4.25 + p.speed * 0.57) *
-          (run && p.energy > 0 ? 1.24 : 1) *
-          rate *
-          (p.boost ? 1.34 : 1)) /
-        Math.max(len, 0.7);
+      if (run && p.energy > 0) rate *= 1.24;
       p.energy = clamp(
         p.energy + dt * (run && len > 0.1 ? -0.26 + p.hustle * 0.014 : 0.25),
         0,
         1,
       );
-      let dvx = (tx - p.x) * speed - p.vx,
-        dvz = (tz - p.z) * speed - p.vz;
-      let blend = Math.min(
-        1,
-        (dt * handling(p) * (10 + p.accel * 2.5 + p.agility * 1.4)) /
-          Math.max(0.001, Math.hypot(dvx, dvz)),
-      );
-      if (p.stun) {
-        p.vx *= 0.94;
-        p.vz *= 0.94;
-      } else if (!p.move) {
-        p.vx += blend * dvx;
-        p.vz += blend * dvz;
-      }
+      steer(p, tx, tz, rate, dt);
       p.x = clamp(p.x + p.vx * dt, -EDGE, EDGE);
       p.z = clamp(p.z + p.vz * dt, -4, LENGTH + END - 1);
+    }
+    if (!this.passed) {
+      if (this.attack && this.user.z < this.spot) this.startBlitz();
+      if (c.z > this.spot) {
+        if (this.house && !this.blitz && !this.keeper) {
+          c.z = this.spot;
+          c.vz = 0;
+          if (!this.note) this.message("Pass • Wait for blitz");
+        } else this.crossed = true;
+      }
     }
     for (let a of this.off.filter((a) => a.blocking && !a.stun))
       for (let d of this.def) {
@@ -391,18 +522,67 @@ export class Match {
           let nx = dx / len,
             nz = dz / len;
           let impulse = Math.max(0, (a.vx - d.vx) * nx + (a.vz - d.vz) * nz);
-          let share = clamp(push / (1 + push), 0.25, 0.75);
+          const protectedQB =
+            a.slot === 4 &&
+            !this.release &&
+            !this.passed &&
+            !this.crossed &&
+            !this.keeper;
+          let share = clamp(
+            push / (1 + push) + (protectedQB && d.engaged < 1.35 ? 0.17 : 0),
+            0.25,
+            0.83,
+          );
           let force = impulse + Math.max(0, 0.99 - len) * 16;
           d.vz += nz * force * share;
           d.vx += nx * force * share;
           a.vz -= nz * force * (1 - share);
           a.vx -= nx * force * (1 - share);
-          if (!this.passed && this.time > 1.1)
-            d.vx += (dx >= 0 ? 1 : -1) * dt * 13;
+          if (protectedQB) {
+            // Set the feet while square. A wide rush can still get around the edge.
+            if (nz > 0.64 && a.vz < 0 && d.engaged < 1.35)
+              a.vz = Math.max(a.vz, -0.85);
+            d.engaged = (d.engaged || 0) + dt;
+            const hold = clamp(
+              1.35 + 0.18 * (a.block - d.hit) + (a.weight - d.weight) / 100,
+              0.65,
+              2.4,
+            );
+            if (d.engaged > hold) d.vx += (dx >= 0 ? 1 : -1) * dt * 11;
+          }
         }
       }
+    separate(this.all, c);
     if (f) {
       f.age += dt;
+      // A defender in the lane gets one chance, only within arm's reach
+      // of the actual ball. Leave the final catch window to the contest.
+      if (f.age > 0.12 && f.duration - f.age > 0.12) {
+        const ball = ballAt(f);
+        for (const d of this.def) {
+          if (
+            d.stun ||
+            f.challenged.has(d) ||
+            distance(d, ball) > 0.78 * reach(d) ||
+            ball.y > (d.height / 36) * 1.22 ||
+            distance(d, f.target) < 1.6
+          )
+            continue;
+          f.challenged.add(d);
+          const roll = this.random();
+          if (roll < 0.22 + 0.08 * d.awareness) {
+            const pick = roll < 0.025 * d.hands;
+            this.flight = null;
+            if (pick) this.carrier = d;
+            this.end(
+              pick ? "Picked off" : "Batted down",
+              pick ? clamp(ball.z, 1, LENGTH - 1) : this.spot,
+              pick,
+            );
+            return;
+          }
+        }
+      }
       if (f.age >= f.duration) {
         let landing = { x: f.tx, z: f.tz },
           r = f.target,
@@ -417,17 +597,22 @@ export class Match {
               d.awareness * 0.012 +
               (d.height - r.height) * 0.006
         ) {
+          this.carrier = d;
           this.end("Picked off", clamp(landing.z, 1, LENGTH - 1), true);
           return;
         }
         if (
           distance(r, landing) > 1.8 * reach(r) ||
-          this.random() > 0.69 + r.hands * 0.05 - (contested ? 0.18 : 0)
+          this.random() > 0.72 + r.hands * 0.054 - (contested ? 0.17 : 0)
         ) {
           this.end("Incomplete");
           return;
         }
         this.carrier = r;
+        if (r.z >= LENGTH) {
+          this.end("", r.z);
+          return;
+        }
         if (!this.attack) {
           this.user = r;
           this.heat = Math.min(100, this.heat + 20);
@@ -436,7 +621,7 @@ export class Match {
       }
       return;
     }
-    if (c.z >= LENGTH || c.z <= 0) {
+    if (c.z >= LENGTH || (!this.house && c.z <= 0)) {
       this.end("", c.z);
       return;
     }
@@ -478,7 +663,10 @@ export class Match {
         d.stun = 0.4;
         this.tackler = d;
         this.heat = Math.min(100, this.heat + (d === this.user ? 35 : 8));
-        this.end(c.z < this.spot ? "Sack" : "Tackled", c.z);
+        this.end(
+          c === this.off[0] && c.z <= this.spot ? "Sack" : "Tackled",
+          c.z,
+        );
         return;
       }
     }

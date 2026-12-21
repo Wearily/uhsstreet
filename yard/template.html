@@ -217,6 +217,15 @@
         text-shadow: 3px 3px #100e0e;
         transition: transform 100ms;
       }
+      nav button[data-do="rules"] {
+        font: 1.05em Barlow;
+        color: #ffc047;
+        margin-top: 0.5em;
+        width: auto;
+      }
+      nav button[data-do="rules"]:after {
+        content: " ⇄";
+      }
       nav button:before,
       #profile:before,
       #banner:before {
@@ -534,6 +543,9 @@
       }
       #bottom:has(button) {
         display: flex;
+        max-width: 74vw;
+        flex-wrap: wrap;
+        justify-content: flex-end;
         gap: 0.2em;
         background: none;
         align-items: center;

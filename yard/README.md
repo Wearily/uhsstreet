@@ -1,6 +1,6 @@
 # UHS Street • Paul Goode Field E
 
-An original five-on-five street football game for one keyboard player against the CPU. The first team to 21 wins. A touchdown earns seven points, a safety earns two, and four downs give you ten yards to earn a new set. Interceptions end the play at the catch spot. Each play has a 16-second limit.
+An original five-on-five street football game for one keyboard player against the CPU. The first team to 21 wins. **Our ruleset** starts each team at its own zero after a touchdown. Each possession has four downs to score seven points, with no first downs or safeties. A sack behind zero is spotted at zero. Select Classic rules on the menu for ten-yard first downs, unrestricted scrambles and two-point safeties. Interceptions end the play at the catch spot. Each play has a 16-second limit.
 
 The new field is a stylized interpretation of the west side field in San Francisco’s Presidio. It uses a 60 × 34 yard playing area and two five-yard end zones. These are gameplay dimensions. The bleachers, barriers, paint and branding are artistic choices.
 
@@ -13,6 +13,10 @@ On the title screen, use Up and Down to choose a mode, Left and Right to preview
 | Key | Action |
 | --- | --- |
 | 1 / 2 / 3 | Choose a play before the snap, then pass to that receiver before crossing the blue line |
+| 4 | Toggle center block or route before the snap. Throw to the released center during play |
+| Shift + receiver | Lob over underneath coverage. A normal press throws a faster pass |
+| R | Toggle the one designed QB keeper per drive before the snap |
+| B | Send the defensive lineman during a play. A blitz or a defender crossing the line frees the QB to scramble without using the keeper |
 | Space | Snap, juke, cut off a side wall, dive on defense or skip a result |
 | WASD / arrows | Move relative to the camera. Use W to run upfield or close on the opposing offense |
 | Shift | Sprint while stamina lasts |
@@ -22,7 +26,7 @@ On the title screen, use Up and Down to choose a mode, Left and Right to preview
 | C | Toggle the close camera for runs and tackles. Passes stay wide. |
 | Esc | Pause or resume |
 
-The lime ring marks your player. The yellow line marks the next first down. Steer into the carrier to attempt a tackle. Completions, broken tackles and stops earn heat.
+The gold ring marks your player. The yellow line marks the next first down in Classic only. Steer into the carrier to attempt a tackle. Completions, broken tackles and stops earn heat.
 
 Skills use five gold stars. A cyan sixth star is a bonus above the normal maximum. Overall, offense and defense keep the original decimal ratings, including values above five.
 
