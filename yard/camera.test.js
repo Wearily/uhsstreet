@@ -108,3 +108,25 @@ test("contact transitions without teleporting and pausing holds the view", () =>
   trackPlay(cam, g, 0, 15, true, 0);
   assert.ok(matrix.equals(cam.matrixWorld));
 });
+
+test("the camera follows the interceptor through the turnover", () => {
+  const g = new Match();
+  g.phase = "live";
+  g.passed = true;
+  const defender = g.def[1];
+  defender.x = -15;
+  defender.z = 30;
+  const cam = shot(g, true);
+  cam.position.set(-12, 6, 16);
+  cam.lookAt(-15, 1, 30);
+  g.carrier = defender;
+  g.end("Picked off", 30, true);
+  for (let i = 0; i < 120; i++) {
+    g.step(1 / 60);
+    trackPlay(cam, g, defender.x, defender.z, true, 1 / 60);
+    const v = new Vector3(-15, 1, 30).project(cam);
+    if (i > 12) assert.ok(Math.abs(v.x) < 0.55 && Math.abs(v.y) < 0.55);
+  }
+  assert.ok(cam.position.distanceTo(new Vector3(-15, 1, 30)) < 6);
+  assert.ok(Math.abs(cam.position.x) < 17);
+});

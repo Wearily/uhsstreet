@@ -1,3 +1,4 @@
+import { motion } from "./motion.js";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 const ink = 0x101121,
@@ -101,7 +102,8 @@ const clips = new Map(asset.animations.map((c) => [c.name, c]));
 // Color the animated mesh by its strongest bone, keeping the same bind space
 // for the fitted accessories and the underlying body.
 export function athlete(scene, a, id, away) {
-  const root = group(scene),
+  const outer = group(scene),
+    root = group(outer),
     model = clone(asset.scene);
   root.add(model);
   const height = a.height / 36 / 1.83,
@@ -205,7 +207,7 @@ export function athlete(scene, a, id, away) {
   let action, last, baseForearm;
   const shadow = mesh(
     new T.CircleGeometry(1, 32),
-    root,
+    outer,
     new T.MeshBasicMaterial({
       color: 0x071627,
       transparent: true,
@@ -218,32 +220,43 @@ export function athlete(scene, a, id, away) {
   );
   shadow.rotation.x = -Math.PI / 2;
   shadow.scale.set(0.57, 0.3, 1);
+  const layer = motion(skeleton, root, height);
   const grip = group(root);
   const v = new T.Vector3();
   return {
-    root,
+    root: outer,
     chest: grip,
     pose(t, p, holding, hero = false, ready = false) {
       const speed = Math.hypot(p.vx, p.vz);
-      const name = p.wrapping
-        ? "Crouch_Idle_Loop"
-        : p.celebrate
-          ? "Dance_Loop"
-          : p.stun
-            ? "Death01"
-            : p.throwing
-              ? "Punch_Cross"
-              : p.blocking
-                ? "Push_Loop"
-                : p.wall
-                  ? "Jump_Loop"
-                  : ready && !holding && (p.slot === 4 || p.slot === 3)
-                    ? "Crouch_Idle_Loop"
-                    : speed > 4.6
-                      ? "Sprint_Loop"
-                      : speed > 0.6
-                        ? "Jog_Fwd_Loop"
-                        : "Idle_Loop";
+      layer.reset();
+      const down = p.hit == null ? 0 : T.MathUtils.smoothstep(p.hit, 0.2, 1);
+      const tilt = down * (p.wrapping ? 1.68 : -1.55);
+      root.rotation.x = tilt;
+      root.position.set(
+        0,
+        (1 - Math.cos(tilt)) * (p.wrapping ? 0.38 : 0.25) * height,
+        -Math.sin(tilt) * height * (p.wrapping ? 0.67 : 1.04),
+      );
+      const name =
+        p.hit != null
+          ? "Idle_Loop"
+          : p.celebrate
+            ? "Dance_Loop"
+            : p.stun
+              ? "Death01"
+              : p.throwing
+                ? "Idle_Loop"
+                : p.blocking
+                  ? "Push_Loop"
+                  : p.wall
+                    ? "Jump_Loop"
+                    : ready && !holding && (p.slot === 4 || p.slot === 3)
+                      ? "Crouch_Idle_Loop"
+                      : speed > 4.6
+                        ? "Sprint_Loop"
+                        : speed > 0.6
+                          ? "Jog_Fwd_Loop"
+                          : "Idle_Loop";
       let next = mixer.clipAction(clips.get(name));
       if (action !== next) {
         next.reset().play();
@@ -273,10 +286,11 @@ export function athlete(scene, a, id, away) {
         mixer.update(0);
       }
       last = t;
+      const posed = layer.pose(p, t);
       if (holding) {
         root.updateMatrixWorld(true);
         // Bend the carrying arm toward the ribs in the player's local plane.
-        if (forearm && !p.stun && !p.celebrate) {
+        if (!posed && forearm && !p.stun && !p.celebrate) {
           baseForearm = forearm.quaternion.clone();
           const axis = new T.Vector3(-1, 0, 0)
             .applyQuaternion(root.quaternion)
@@ -294,6 +308,12 @@ export function athlete(scene, a, id, away) {
 
         root.worldToLocal(hand.getWorldPosition(v));
         grip.position.copy(v);
+        if (posed) {
+          grip.position.x += 0.085;
+          grip.position.y += 0.012;
+          grip.position.z += 0.045;
+          return;
+        }
         grip.position.x += 0.034;
         grip.position.y += 0.058;
         grip.position.z -= 0.032;

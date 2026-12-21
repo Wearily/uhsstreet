@@ -1,3 +1,4 @@
+import { assignment, readBall, contest } from "./coverage.js";
 import { BASE_STARS } from "./ratings.js";
 import players from "./players.json" with { type: "json" };
 export { players };
@@ -10,7 +11,8 @@ export const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const nearest = (list, p) =>
   list.reduce((a, b) => (distance(a, p) < distance(b, p) ? a : b));
-export const calls = ["Slants", "Go deep", "Crossfire"];
+import { calls, pattern, lanes, improvise } from "./playbook.js";
+export { calls };
 // Arcade calibration in yards. Equal skill still leaves different handling:
 // taller athletes can extend farther, lighter athletes redirect sooner.
 export const reach = (p) => p.height / 70;
@@ -70,14 +72,14 @@ function separate(all, c) {
     }
 }
 export function ballAt(f) {
-  const u = clamp(f.age / f.duration, 0, 1);
+  const u = clamp((f.age - 0.11) / (f.duration - 0.11), 0, 1);
   return {
     x: f.x + (f.tx - f.x) * u,
     z: f.z + (f.tz - f.z) * u,
     y:
       f.release +
       (f.arrival - f.release) * u +
-      5.364 * f.duration ** 2 * u * (1 - u),
+      5.364 * (f.duration - 0.11) ** 2 * u * (1 - u),
   };
 }
 export class Match {
@@ -98,10 +100,14 @@ export class Match {
     this.down = 1;
     this.marker = house ? LENGTH : 15;
     this.call = 0;
+    this.page = 0;
+    this.history = [0, 0, 0, 0, 0];
     this.setup();
   }
   setup() {
     this.tackler = null;
+    this.tacklers = [];
+    this.runType = -1;
     this.off = this.all.filter((p) => p.team === this.attack);
     this.def = this.all.filter((p) => p.team !== this.attack);
     this.all.forEach((p) => {
@@ -136,11 +142,14 @@ export class Match {
         boost: 0,
         energy: 1,
         cool: 0,
+        playingBall: false,
+        cut: null,
+        readAt: 0,
         blocking: false,
         engaged: 0,
       });
     });
-    this.keeper = this.release = this.blitz = false;
+    this.pitch = this.handoff = this.release = this.blitz = false;
     this.drop = false;
     this.blitzAt = Infinity;
     this.axis = 0;
@@ -169,21 +178,41 @@ export class Match {
           this.spot + (this.drop ? 5 : 1.7),
         );
       }
-      if (!this.attack && k === "r" && this.house && !this.runUsed)
-        this.keeper = !this.keeper;
-      if (!this.attack && k === "4" && !this.keeper)
+      if (!this.attack && k === "p") {
+        this.page = (this.page + 1) % 3;
+        this.call = 0;
+        this.runType = -1;
+        this.handoff = this.pitch = false;
+      }
+      if (
+        !this.attack &&
+        this.house &&
+        !this.runUsed &&
+        (k === "r" || k === "l")
+      ) {
+        this.runType = k === "l" ? 3 : (this.runType + 1) % 4;
+        this.pitch = this.runType === 3;
+        this.handoff = !this.pitch;
+      }
+      if (!this.attack && k === "4" && !this.exchange)
         this.release = !this.release;
       if ("123".includes(k)) {
-        this.keeper = false;
+        this.runType = -1;
+        this.pitch = this.handoff = false;
         this.call = +k - 1;
         if (this.attack) this.user = this.def[this.call === 1 ? 0 : 3];
       }
       if (k === " ") {
         this.phase = "live";
-        this.cpuCall = Math.min(2, Math.floor(this.random() * 3));
+        this.cpuCall = Math.min(
+          calls.length - 1,
+          Math.floor(this.random() * calls.length),
+        );
         if (this.attack) {
-          this.keeper = this.house && !this.runUsed && this.random() < 0.2;
-          this.release = !this.keeper && this.random() < 0.29;
+          this.handoff = this.house && !this.runUsed && this.random() < 0.2;
+          this.release = !this.handoff && this.random() < 0.29;
+          if (this.handoff)
+            this.runType = Math.min(2, Math.floor(this.random() * 3));
           if (this.call === 1) this.startBlitz();
         } else {
           const roll = this.random();
@@ -195,7 +224,10 @@ export class Match {
                 : Infinity;
           if (!this.blitzAt) this.startBlitz();
         }
-        if (this.keeper) {
+        this.readTime = 0.96 + this.random() * 1.64;
+        this.deepRead = this.random() < 0.47;
+        this.cover = this.random();
+        if (this.handoff || this.pitch) {
           this.runUsed = true;
           this.release = false;
         }
@@ -205,6 +237,7 @@ export class Match {
     if (this.phase !== "live") return;
     if (!this.attack && this.flight) return;
     let p = this.user;
+    if (this.exchange && !this.attack) return;
     if (this.attack && k === "b") this.startBlitz();
     if (this.attack && k === "e") {
       let options = this.def.filter((d) => d !== p && !d.stun);
@@ -213,7 +246,8 @@ export class Match {
       return;
     }
     if (p.stun || (this.flight && !this.attack)) return;
-    if (!this.attack && "1234".includes(k)) this.pass(+k, lob);
+    if (!this.attack && "1234".includes(k) && !this.exchange)
+      this.pass(+k, lob);
     if (k === "f" && this.heat >= 100) {
       p.boost = 2;
       this.heat = 0;
@@ -249,18 +283,36 @@ export class Match {
     this.blitz = true;
     this.message(this.attack ? "Blitz" : "Blitz • Scramble open");
   }
+  get exchange() {
+    return (
+      (this.handoff || this.pitch) &&
+      this.carrier === this.off[0] &&
+      !this.flight
+    );
+  }
   targets() {
-    return this.off.slice(1, this.release ? 5 : 4);
+    return this.off
+      .slice(1, this.release ? 5 : 4)
+      .filter((p) => p !== this.carrier);
+  }
+  path(p) {
+    return pattern(
+      this.attack ? this.cpuCall : this.page * 3 + this.call,
+      p.slot,
+    ).map(([x, z]) => [x, Math.min(LENGTH + 2, z + this.spot)]);
   }
   route(p, time) {
-    const side = p.slot === 1 ? -1 : 1,
-      call = this.attack ? this.cpuCall : this.call;
-    if (p.slot === 4) return [-6, Math.min(this.spot + 11, LENGTH + 2)];
-    if (p.slot === 3) return [WIDE, Math.min(this.spot + 5, LENGTH + 2)];
-    return [
-      side * (call === 1 || time < 0.65 ? WIDE : call === 0 ? 1 : -WIDE),
-      Math.min(LENGTH + 2, this.spot + (call === 2 ? 9 : 24)),
-    ];
+    if (p.slot === 0) return [7, this.spot + 7];
+    if (p.slot === 3 && this.pitch) return [-6, this.spot - 4];
+    if (p.slot === 3 && this.handoff) return [0, this.spot - 3];
+    if (p.cut) return p.cut;
+    const path = this.path(p);
+    if (path.length === 1) return path[0];
+    const stem = path[0],
+      steps = p.slot === 3 ? 9 : stem[1] - this.spot;
+    return time < steps / (4.25 + p.speed * 0.57) / routeRate(p) + 0.09
+      ? stem
+      : path[1];
   }
   // Integrate the same route and acceleration used on the field, including
   // the break. Solve flight time again as the target moves downfield.
@@ -279,7 +331,7 @@ export class Match {
     const p = this.carrier,
       t = this.off[i];
     if (
-      this.keeper ||
+      (this.handoff && p === this.off[0]) ||
       !this.targets().includes(t) ||
       this.passed ||
       this.crossed ||
@@ -319,8 +371,25 @@ export class Match {
       duration,
       age: 0,
     };
-    p.throwing = 0.34;
-    this.passed = true;
+    if (this.pitch && p === this.off[0]) this.flight.tz = this.spot - 4;
+    const lateral = this.flight.tz <= p.z;
+    if (
+      lateral &&
+      this.house &&
+      this.runUsed &&
+      !(this.pitch && p === this.off[0])
+    ) {
+      this.flight = null;
+      return;
+    }
+    this.flight.lateral = lateral;
+    if (lateral) this.runUsed = true;
+    if (!this.attack && !lateral) {
+      this.history = this.history.map((n, j) => 0.68 * n + Number(j === i));
+    }
+    p.throwAngle = Math.atan2(this.flight.tx - p.x, this.flight.tz - p.z);
+    p.throwing = 0.42;
+    this.passed = !lateral;
   }
   end(label, z = this.spot, turn = false) {
     this.phase = "dead";
@@ -378,29 +447,46 @@ export class Match {
     if (
       !this.passed &&
       c.z > this.spot &&
-      (!this.house || this.keeper || this.blitz)
+      (!this.house || c !== this.off[0] || this.blitz)
     )
       this.crossed = true;
+    if (this.pitch && this.exchange && this.time >= 0.31) {
+      this.pass(3);
+      f = this.flight;
+    }
     const hot =
       this.attack && this.blitz && distance(nearest(this.def, c), c) < 2.65;
     if (
       this.attack &&
-      !this.keeper &&
+      !this.handoff &&
       !this.crossed &&
       !this.passed &&
       this.time >
-        (hot ? 0.4 : 1.55) + (BASE_STARS - c.awareness) * (hot ? 0.06 : 0.12)
+        (hot ? 0.4 : this.readTime) +
+          (BASE_STARS - c.awareness) * (hot ? 0.06 : 0.12)
     ) {
-      let open = this.targets().sort(
-        (a, b) =>
-          distance(nearest(this.def, b), b) - distance(nearest(this.def, a), a),
-      );
+      const value = (p) =>
+        distance(nearest(this.def, p), p) +
+        p.hands * 0.15 +
+        (p.z - c.z) * (this.deepRead ? 0.18 : 0.02);
+      let open = this.targets().sort((a, b) => value(b) - value(a));
       if (
         distance(nearest(this.def, open[0]), open[0]) > (hot ? 0.92 : 1.3) ||
         this.time > 2.6
       )
         this.pass(open[0].slot);
       f = this.flight;
+    }
+    if (!this.crossed && !this.passed && !f) {
+      for (const r of this.targets()) {
+        if (this.exchange && r.slot === 3) continue;
+        const [x, z] = r.cut || this.path(r).at(-1);
+        if (
+          (r.cut && this.time >= r.readAt) ||
+          Math.hypot(x - r.x, z - r.z) < 1.1
+        )
+          improvise(this, r);
+      }
     }
     for (let p of this.all) {
       for (let key of ["wall", "cool", "move", "stun", "throwing", "boost"])
@@ -410,7 +496,14 @@ export class Match {
         run = false,
         rate = 1;
       p.blocking = false;
-      if (p === this.user && (!f || this.attack)) {
+      p.playingBall = false;
+      if (this.exchange && p === this.off[0]) {
+        // Plant for the exchange, even if the user holds sprint at the snap.
+      } else if (this.handoff && this.exchange && p === this.off[3]) {
+        tx = c.x;
+        tz = c.z;
+        run = true;
+      } else if (p === this.user && (!f || this.attack)) {
         tx += x;
         tz += z;
         run = sprint;
@@ -419,7 +512,7 @@ export class Match {
         rate = routeRate(p);
       } else if (p === c) {
         if (
-          (this.keeper ||
+          (this.handoff ||
             this.passed ||
             this.crossed ||
             (this.blitz &&
@@ -438,6 +531,7 @@ export class Match {
             1 - EDGE,
             EDGE - 1,
           );
+          if (this.handoff && p.z < this.spot + 1) tx = lanes[this.runType];
           tz += 4;
           run = true;
         } else if (!f && this.time > 2 && (this.blitz || !this.house)) {
@@ -446,12 +540,28 @@ export class Match {
         }
       } else if (p.team === this.attack) {
         if (
+          this.runType >= 0 &&
+          !this.crossed &&
+          !this.passed &&
+          (p.slot === 4 || p.slot === 0)
+        ) {
+          // Pull the center around the edge or seal the interior. The QB
+          // becomes a lead blocker after the exchange.
+          const lane = lanes[this.runType];
+          const threat = nearest(this.def, { x: lane, z: this.spot + 2 });
+          tx = p.slot === 4 ? lane * 0.58 : lane;
+          tz = this.spot + (p.slot === 4 ? 1.5 : 0.6);
+          if (distance(p, threat) < 2.3) {
+            tx = threat.x;
+            tz = threat.z - 0.7;
+          }
+          p.blocking = distance(p, nearest(this.def, p)) < 1.3;
+        } else if (
           (p.slot === 4 && !this.release) ||
-          this.keeper ||
           (this.passed && !f) ||
           this.crossed
         ) {
-          const pocket = !this.crossed && !this.passed && !this.keeper;
+          const pocket = !this.crossed && !this.passed;
           const d = pocket ? nearest(this.def, c) : nearest(this.def, p);
           if (pocket) {
             // Mirror the rush across the front of the pocket, never chase
@@ -470,14 +580,22 @@ export class Match {
       } else {
         let a = this.off[p.slot];
         if (f) {
-          let read = f.age > 0.53 - p.awareness * 0.05;
-          tx = read ? f.tx : a.x;
-          tz = read ? f.tz : a.z + 1;
-          run = read;
+          if (readBall(p, f)) {
+            tx = f.tx;
+            tz = f.tz;
+            run = true;
+            p.playingBall = true;
+          } else if (p.slot === 4) {
+            tx = a.x;
+            tz = a.z + 0.8;
+          } else {
+            [tx, tz, rate] = assignment(this, p);
+            if (f.age > 0.34 && p.slot === 0) tz = Math.max(tz, f.tz + 2);
+          }
         } else if (
           this.passed ||
           this.crossed ||
-          this.keeper ||
+          (c !== this.off[0] && (p.slot === 4 || p.slot === c.slot)) ||
           (this.blitz && p.slot === 4)
         ) {
           const lead =
@@ -489,18 +607,8 @@ export class Match {
         } else if (p.slot === 4) {
           tx = this.release ? a.x : clamp(c.x, -4, 4);
           tz = this.release ? a.z + 1 : this.spot + (this.drop ? 5 : 2);
-        } else if (p.slot === 0 || (this.attack && this.call === 2)) {
-          tx =
-            p.slot === 0
-              ? this.off.slice(1, 4).reduce((a, b) => (a.z > b.z ? a : b)).x *
-                0.46
-              : [0, -9, 9, 0][p.slot];
-          tz = this.spot + (p.slot === 0 ? 12 : 6);
-          rate = 0.55 + p.zone * 0.08;
         } else {
-          tx = a.x;
-          tz = a.z + 1.3;
-          rate = 0.58 + p.man * 0.067;
+          [tx, tz, rate] = assignment(this, p);
         }
       }
       let len = Math.hypot(tx - p.x, tz - p.z);
@@ -514,10 +622,17 @@ export class Match {
       p.x = clamp(p.x + p.vx * dt, -EDGE, EDGE);
       p.z = clamp(p.z + p.vz * dt, -4, LENGTH + END - 1);
     }
-    if (!this.passed) {
+    if (this.handoff && this.exchange && distance(c, this.off[3]) < 0.82) {
+      c = this.carrier = this.off[3];
+      c.vx *= 0.45;
+      c.vz = Math.max(c.vz, 0);
+      if (!this.attack) this.user = c;
+      this.message("Handoff • Pass open");
+    }
+    if (!this.passed && !f) {
       if (this.attack && this.user.z < this.spot) this.startBlitz();
       if (c.z > this.spot) {
-        if (this.house && !this.blitz && !this.keeper) {
+        if (this.house && !this.blitz && c === this.off[0]) {
           c.z = this.spot;
           c.vz = 0;
           if (!this.note) this.message("Pass • Wait for blitz");
@@ -539,7 +654,7 @@ export class Match {
             !this.release &&
             !this.passed &&
             !this.crossed &&
-            !this.keeper;
+            c === this.off[0];
           let share = clamp(
             push / (1 + push) + (protectedQB && d.engaged < 1.35 ? 0.17 : 0),
             0.25,
@@ -574,6 +689,7 @@ export class Match {
         for (const d of this.def) {
           if (
             d.stun ||
+            f.age < 0.32 - 0.022 * d.awareness ||
             f.challenged.has(d) ||
             distance(d, ball) > 0.78 * reach(d) ||
             ball.y > (d.height / 36) * 1.22 ||
@@ -599,27 +715,21 @@ export class Match {
       if (f.age >= f.duration) {
         let landing = { x: f.tx, z: f.tz },
           r = f.target,
-          d = nearest(this.def, landing);
-        let contested = distance(d, landing) < 1.45 * reach(d) && !d.stun;
+          eligible = this.def.filter((p) => !p.stun && !f.challenged.has(p)),
+          d = eligible.length ? nearest(eligible, landing) : null;
+        const { pressure, pick } = contest(d, r, f);
         this.flight = null;
-        if (
-          contested &&
-          this.random() <
-            0.06 +
-              d.hands * 0.025 +
-              d.awareness * 0.012 +
-              (d.height - r.height) * 0.006
-        ) {
+        if (pick > 0 && this.random() < pick) {
           this.carrier = d;
           this.end("Picked off", clamp(landing.z, 1, LENGTH - 1), true);
           return;
         }
         if (
           distance(r, landing) > 1.8 * reach(r) ||
-          this.random() > 0.72 + r.hands * 0.054 - (contested ? 0.17 : 0)
+          this.random() > 0.72 + r.hands * 0.054 - pressure * 0.32
         ) {
           this.loose = ballAt(f);
-          this.end("Incomplete");
+          this.end(pressure > 0.4 ? "Pass breakup" : "Incomplete");
           return;
         }
         this.carrier = r;
@@ -631,7 +741,8 @@ export class Match {
           this.user = r;
           this.heat = Math.min(100, this.heat + 20);
         }
-        this.message("Caught • " + r.name);
+        if (r.z > this.spot) this.crossed = true;
+        this.message(f.lateral ? "Lateral • Pass open" : "Caught • " + r.name);
       }
       return;
     }
@@ -639,9 +750,29 @@ export class Match {
       this.end("", c.z);
       return;
     }
-    for (let d of this.def) {
-      if (d.stun || distance(c, d) > (d.move ? 1.65 : 1.14) * reach(d))
-        continue;
+    const contacts = this.def
+      .filter(
+        (d) => !d.stun && distance(c, d) <= (d.move ? 1.65 : 1.14) * reach(d),
+      )
+      .sort((a, b) => distance(a, c) - distance(b, c));
+    if (contacts.length) {
+      const d = contacts[0];
+      // A second defender gets a short join window only if closing on the
+      // runner. Resolve the contact once, rather than rerolling per defender.
+      const helpers = this.def
+        .filter((h) => {
+          if (h === d || h.stun) return false;
+          const closing =
+            ((h.x - c.x) * (c.vx - h.vx) + (h.z - c.z) * (c.vz - h.vz)) /
+            Math.max(0.01, distance(h, c));
+          return (
+            contacts.includes(h) ||
+            (closing > 1 &&
+              distance(h, c) < Math.min(2, reach(h) + 0.115 * closing))
+          );
+        })
+        .sort((a, b) => distance(a, c) - distance(b, c))
+        .slice(0, 2);
       let power =
         contact(c, d) +
         (c.weight - d.weight) / 300 +
@@ -649,7 +780,11 @@ export class Match {
         (c.boost ? 0.6 : 0) -
         (d.boost ? 0.6 : 0);
       let chance =
-        0.12 +
+        0.12 -
+        helpers.reduce(
+          (n, h) => n + 0.07 + 0.018 * h.tackle + h.weight / 2200,
+          0,
+        ) +
         power +
         (c.move
           ? c.truck
@@ -659,6 +794,7 @@ export class Match {
         (d.move ? 0.34 : 0) -
         d.hit * 0.02;
       if (this.random() < clamp(chance, 0.01, 0.96)) {
+        for (const h of helpers) h.stun = 0.6;
         d.stun = 1.3;
         const transfer = clamp((0.36 * c.weight) / d.weight, 0.2, 0.6);
         d.vx = (d.x > c.x ? 1 : -1) * 3 + c.vx * transfer;
@@ -668,17 +804,36 @@ export class Match {
         this.message("Broken tackle");
         if (!this.attack) this.heat = Math.min(100, this.heat + 35);
       } else {
-        const mass = c.weight + d.weight;
-        const vx = (c.vx * c.weight + d.vx * d.weight) / mass;
-        const vz = (c.vz * c.weight + d.vz * d.weight) / mass;
-        c.slideX = d.slideX = vx;
-        c.slideZ = d.slideZ = vz;
+        this.tacklers = [d, ...helpers];
+        const pile = [c, ...this.tacklers];
+        const mass = pile.reduce((n, p) => n + p.weight, 0);
+        const momentum = (axis) =>
+          pile.reduce((n, p) => n + p[axis] * p.weight, 0) / mass;
+        const vx = momentum("vx"),
+          vz = momentum("vz");
+        for (const p of pile) {
+          p.slideX = vx;
+          p.slideZ = vz;
+          p.stun = 0.4;
+        }
         c.stun = 0.65;
         d.stun = 0.4;
         this.tackler = d;
+        this.hitAngle = Math.atan2(c.x - d.x, c.z - d.z);
+        this.hitDuration = clamp(
+          0.82 -
+            0.027 * Math.hypot(c.vx - d.vx, c.vz - d.vz) +
+            0.001 * (c.weight - d.weight),
+          0.46,
+          0.86,
+        );
         this.heat = Math.min(100, this.heat + (d === this.user ? 35 : 8));
         this.end(
-          c === this.off[0] && c.z <= this.spot ? "Sack" : "Tackled",
+          helpers.length
+            ? "Gang tackle"
+            : c === this.off[0] && c.z <= this.spot
+              ? "Sack"
+              : "Tackled",
           c.z,
         );
         return;

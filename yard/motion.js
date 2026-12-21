@@ -1,0 +1,113 @@
+import * as T from "three";
+const V = T.Vector3,
+  smooth = T.MathUtils.smoothstep;
+// Layer two-bone arm solves over the running clips. Work in world space so
+// the forearms still meet the football on different height/weight rigs.
+export function motion(skeleton, root, height) {
+  const bones = Object.fromEntries(skeleton.bones.map((b) => [b.name, b]));
+  const saved = new Map();
+  const save = (b) => {
+    if (!saved.has(b)) saved.set(b, b.quaternion.clone());
+  };
+  function reset() {
+    for (const [bone, q] of saved) bone.quaternion.copy(q);
+    saved.clear();
+  }
+  const pt = (x, y, z) =>
+    root.localToWorld(new V(x, y, z).multiplyScalar(height));
+  const world = (b) => b.getWorldPosition(new V());
+  function align(a, b, target) {
+    const origin = world(a),
+      from = world(b).sub(origin).normalize(),
+      to = target.clone().sub(origin).normalize();
+    const parent = a.parent.getWorldQuaternion(new T.Quaternion());
+    const q = new T.Quaternion().setFromUnitVectors(from, to);
+    save(a);
+    a.quaternion.premultiply(
+      parent.clone().invert().multiply(q).multiply(parent),
+    );
+  }
+  function arm(s, x, y, z, high = false) {
+    const suffix = s < 0 ? "R" : "L",
+      a = bones["DEF-upper_arm" + suffix],
+      b = bones["DEF-forearm" + suffix],
+      h = bones["DEF-hand" + suffix];
+    const shoulder = world(a),
+      goal = pt(x, y, z);
+    const l = shoulder.distanceTo(world(b)),
+      m = world(b).distanceTo(world(h));
+    const line = goal.clone().sub(shoulder),
+      len = T.MathUtils.clamp(
+        line.length(),
+        Math.abs(l - m) + 0.001,
+        l + m - 0.001,
+      );
+    line.normalize();
+    const pole = pt(s * 0.54, high ? 1.53 : 0.86, high ? -0.45 : 0.03).sub(
+      shoulder,
+    );
+    pole.addScaledVector(line, -pole.dot(line)).normalize();
+    const along = (l * l + len * len - m * m) / (2 * len);
+    const elbow = shoulder
+      .addScaledVector(line, along)
+      .addScaledVector(pole, Math.sqrt(Math.max(0, l * l - along * along)));
+    align(a, b, elbow);
+    align(b, h, goal);
+  }
+  function pose(p, t) {
+    const head = bones["DEF-head"],
+      spine = bones["DEF-spine002"];
+    const turn = (b, x, y) => {
+      save(b);
+      b.rotateX(x);
+      b.rotateY(y);
+    };
+    if (p.hit != null) {
+      const u = p.hit,
+        wrap = p.wrapping;
+      const fold = smooth(u, 0, 0.38),
+        down = smooth(u, 0.23, 0.98);
+      turn(spine, (wrap ? 0.44 : 0.27) * fold * (1 - 0.68 * down), 0.18 * fold);
+      if (wrap)
+        for (const s of [-1, 1])
+          arm(s, 0.22 * s, 1.04 - 0.12 * fold, 0.55 - 0.18 * down);
+      else {
+        arm(-1, -0.12, 1.21, 0.26);
+        arm(1, 0.065, 1.24, 0.29);
+      }
+      return true;
+    }
+    if (p.throwing) {
+      const u = 1 - p.throwing / 0.42,
+        extend = smooth(u, 0.05, 0.48),
+        finish = smooth(u, 0.42, 1);
+      turn(spine, 0.18 * finish, 0.45 - 0.83 * extend);
+      arm(
+        -1,
+        -0.31 + 0.36 * extend,
+        1.71 - 0.5 * finish,
+        -0.17 + 0.8 * extend,
+        true,
+      );
+      arm(1, 0.21, 1.33, 0.45 - 0.36 * extend);
+      return true;
+    }
+    if (p.receiving || p.intercept) {
+      const stretch = p.receiving ? 1 : 1 - smooth(p.intercept, 0, 0.42);
+      for (const s of [-1, 1])
+        arm(s, s * 0.12, 1.26 + 0.31 * stretch, 0.26 + 0.29 * stretch);
+      return true;
+    }
+    if (p.pocket) {
+      const scan = Math.sin(t * 2.7) * 0.42,
+        rock = Math.sin(5 * t) * 0.028;
+      turn(head, 0.04, scan);
+      turn(spine, 0.14 + rock, 0.12 + scan * 0.45);
+      arm(-1, -0.18, 1.33 + rock, 0.31);
+      arm(1, 0.02, 1.32 + rock, 0.35);
+      return true;
+    }
+    return false;
+  }
+  return { reset, pose };
+}

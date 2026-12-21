@@ -1,3 +1,4 @@
+import { runs, lanes } from "./playbook.js";
 import { stars, overall } from "./ratings.js";
 import { trackPlay } from "./camera.js";
 import { wall } from "./surfaces.js";
@@ -178,7 +179,7 @@ function help(paused = false) {
     (paused ? "Timeout" : "Street rules") +
     "</h2><p>First to 21 wins. Touchdowns score 7. " +
     (house
-      ? "Four downs to score from your zero after a score. No safeties. R calls one QB run per drive. A blitz unlocks free scrambles."
+      ? "Four downs to score from your zero after a score. No safeties. R cycles Dive, Counter, Sweep and Pitch. One per drive. L picks Pitch. P cycles pass pages. The back can throw before crossing the line. Only a blitz frees the QB to run."
       : "Gain 10 yards in four downs. Safeties score 2.") +
     "</p><p><b>1 / 2 / 3</b> &nbsp; Pick a play. 4 toggles a center route before the snap<br><b>Space</b> &nbsp; Snap or skip result<br><b>WASD / Arrows</b> &nbsp; Move &nbsp; <b>Shift</b> &nbsp; Sprint</p><p><b>Offense</b> &nbsp; Throw with 1 / 2 / 3 or 4 (released center) before crossing the blue line. Hold Shift for a lob. Space to juke or spring off a wall, Q to truck.</p><p><b>Defense</b> &nbsp; 4 sets line depth. B sends the lineman at any time. Crossing the line also starts a blitz. E switches defenders. Space dives.</p><p><b>F</b> &nbsp; Spend full heat for a speed and contact boost. &nbsp; <b>C</b> &nbsp; Auto or wide camera &nbsp; <b>Esc</b> &nbsp; Pause</p>" +
     button(paused ? "Resume" : "Back", "back", "primary") +
@@ -277,8 +278,12 @@ function hud() {
     g.phase,
     g.note,
     g.call,
+    g.page,
+    g.runType,
     g.drop,
-    g.keeper,
+    g.exchange,
+    g.pitch,
+    g.handoff,
     g.runUsed,
     g.release,
     g.blitz,
@@ -305,14 +310,20 @@ function hud() {
       return;
     }
     if (g.phase === "dead") beep(g.note.includes("Touchdown") ? 690 : 96, 0.34);
-    let plays = g.attack ? ["Man", "Blitz", "Zone"] : calls;
+    let plays = g.attack
+      ? ["Man", "Blitz", "Zone"]
+      : calls.slice(g.page * 3, g.page * 3 + 3);
     let info = ready
-      ? plays
+      ? (!g.attack ? button("P · " + (g.page + 1) + "/3", "keyp") : "") +
+        plays
           .map((v, i) =>
             button(
-              diagram(i, g.attack) + (i + 1) + " " + v,
+              diagram(g.attack ? i : i + g.page * 3, g.attack) +
+                (i + 1) +
+                " " +
+                v,
               "key" + (i + 1),
-              !g.keeper && g.call === i ? "chosen" : "",
+              !g.exchange && g.call === i ? "chosen" : "",
             ),
           )
           .join("") +
@@ -323,7 +334,7 @@ function hud() {
               g.drop ? "chosen" : "",
             )
           : "") +
-        (!g.attack && !g.keeper
+        (!g.attack && !g.exchange
           ? button(
               g.release ? "4 C Route" : "4 C Block",
               "key4",
@@ -331,7 +342,11 @@ function hud() {
             )
           : "") +
         (!g.attack && house && !g.runUsed
-          ? button("R Keeper", "keyr", g.keeper ? "chosen" : "")
+          ? button(
+              g.runType < 0 ? "R Runs" : "R " + runs[g.runType],
+              "keyr",
+              g.exchange ? "chosen" : "",
+            )
           : "") +
         button("[Space] Snap", "key ")
       : g.phase === "dead"
@@ -339,11 +354,20 @@ function hud() {
         : g.attack
           ? (!g.blitz && !g.passed && !g.crossed ? "B Blitz &nbsp; " : "") +
             "E Switch &nbsp; Space Dive &nbsp; Shift Sprint"
-          : !g.keeper && !g.passed && !g.crossed
-            ? (g.release ? "1 / 2 / 3 / 4" : "1 / 2 / 3") +
-              " Pass · Shift Lob &nbsp; " +
-              (house && !g.blitz ? "QB behind line" : "Scramble open")
-            : "Space Juke &nbsp; Q Truck &nbsp; Shift Sprint";
+          : g.exchange
+            ? "Exchange • Take control of the back"
+            : !g.passed && !g.crossed && !g.flight
+              ? g
+                  .targets()
+                  .map((p) => p.slot)
+                  .join(" / ") +
+                " Pass · Shift Lob &nbsp; " +
+                (g.carrier !== g.off[0]
+                  ? "Run or pass"
+                  : house && !g.blitz
+                    ? "QB behind line"
+                    : "Scramble open")
+              : "Space Juke &nbsp; Q Truck &nbsp; Shift Sprint";
     ui.innerHTML =
       `<section id="score"><div class="side crew ${g.attack ? "" : "possession"}">Crew <strong>${g.score[0]}</strong></div>
       <div class="down"><small>${g.attack ? "DEFENSE" : "OFFENSE"}  /  TO 21</small><div>${["", "1st", "2nd", "3rd", "4th"][g.down]} & ${house ? Math.ceil(LENGTH - g.spot) + " YD" : g.marker === LENGTH ? "Goal" : Math.ceil(g.marker - g.spot)}</div></div>
@@ -413,13 +437,31 @@ function preview(g) {
       mode === "play" &&
       g.phase === "ready" &&
       !g.attack &&
-      !g.keeper &&
+      !g.exchange &&
       (i < 3 || g.release);
+    if (
+      g?.exchange &&
+      i === 2 &&
+      mode === "play" &&
+      g.phase === "ready" &&
+      !g.attack
+    )
+      line.visible = true;
     if (!line.visible) continue;
     const p = g.off[i + 1];
     let points = [[p.x, p.z]];
-    if (i < 2) points.push([p.x, p.z + 4]);
-    points.push(g.route(p, 1));
+    if (g.exchange) {
+      const lane = lanes[g.runType];
+      points.push(
+        g.pitch ? [-6, g.spot - 4] : [0, g.spot - 3],
+        [lane, g.spot + 1],
+        [lane, g.spot + 9],
+      );
+    } else points.push(...g.path(p));
+    if (line.geometry.getAttribute("position")?.count !== points.length) {
+      line.geometry.dispose();
+      line.geometry = new T.BufferGeometry();
+    }
     line.geometry.setFromPoints(
       points.map(([x, z]) => new T.Vector3(x, 0.03, Math.min(z, LENGTH + 2))),
     );
@@ -519,23 +561,87 @@ function draw(dt) {
             ? 0
             : Math.PI;
       if (g.phase === "ready") m.root.rotation.y = angle;
-      else if (!(p.stun && g.phase === "dead"))
+      else if (
+        !(p.stun && g.phase === "dead") &&
+        !p.throwing &&
+        !p.intercept &&
+        !p.receiving &&
+        !p.pocket
+      )
         m.root.rotation.y +=
           Math.atan2(
             Math.sin(angle - m.root.rotation.y),
             Math.cos(angle - m.root.rotation.y),
           ) *
           (1 - Math.exp(-dt * 18));
-      p.wrapping = p === g.tackler;
+      const join = g.tacklers.indexOf(p);
+      p.wrapping = join >= 0;
+      const sideAngle = join === 1 ? 1.18 : join === 2 ? -1.18 : 0;
+      p.hit =
+        g.phase === "dead" && g.tackler && (p === c || p.wrapping)
+          ? Math.max(
+              0,
+              (2.2 - g.timer - 0.065 * Math.max(join, 0)) / g.hitDuration,
+            )
+          : null;
+      p.intercept =
+        g.phase === "dead" && g.note === "Picked off" && p === c
+          ? 2.2 - g.timer + 0.001
+          : 0;
+      p.receiving =
+        f && (p === f.target || p.playingBall) && f.duration - f.age < 0.28;
+      p.pocket =
+        p === c &&
+        !f &&
+        !g.crossed &&
+        !g.passed &&
+        p.slot === 0 &&
+        (g.phase === "ready" || g.phase === "live");
+      if (p.throwing) angle = p.throwAngle;
+      if (p.pocket) angle = 0.13 * Math.sin(clock * 2.1);
+      if (p.receiving) angle = Math.atan2(f.x - p.x, f.z - p.z);
+      if (p.intercept) angle = Math.PI;
+      if (p.hit != null) {
+        const wrap = T.MathUtils.smoothstep(p.hit, 0, 0.34);
+        const aim = g.hitAngle + (p.wrapping ? sideAngle : Math.PI);
+        m.root.rotation.y +=
+          Math.atan2(
+            Math.sin(aim - m.root.rotation.y),
+            Math.cos(aim - m.root.rotation.y),
+          ) *
+          (1 - Math.exp(-dt * 22));
+        if (p.wrapping) {
+          const gap = 0.54 + 0.26 * T.MathUtils.smoothstep(p.hit, 0.4, 1);
+          m.root.position.x = T.MathUtils.lerp(
+            p.x,
+            c.x - gap * Math.sin(aim),
+            wrap,
+          );
+          m.root.position.z = T.MathUtils.lerp(
+            p.z,
+            c.z - gap * Math.cos(aim),
+            wrap,
+          );
+        }
+      } else if (p.throwing || p.pocket || p.receiving || p.intercept)
+        m.root.rotation.y +=
+          Math.atan2(
+            Math.sin(angle - m.root.rotation.y),
+            Math.cos(angle - m.root.rotation.y),
+          ) *
+          (1 - Math.exp(-dt * 24));
       p.celebrate =
         g.phase === "dead" && g.note.includes("Touchdown") && p === c;
-      m.pose(clock, p, p === c && !f && !g.loose, false, g.phase === "ready");
-      if (!f && !g.loose && p === c) follow(m);
+      const inHand = p === c && (!f || f.age < 0.11) && !g.loose;
+      m.pose(clock, p, inHand, false, g.phase === "ready");
+      if (inHand) follow(m);
       if (g.phase === "live" || g.phase === "ready") {
         if (
           !g.attack &&
           !g.passed &&
-          !g.keeper &&
+          !g.exchange &&
+          !g.flight &&
+          p !== c &&
           !g.crossed &&
           g.off.includes(p) &&
           p.slot > 0 &&
@@ -546,7 +652,7 @@ function draw(dt) {
       }
     }
     while (labels.children.length > count) labels.lastChild.remove();
-    if (f) {
+    if (f && f.age >= 0.11) {
       scene.add(ball);
       ball.position.set(x, y, z);
       ball.rotation.set(

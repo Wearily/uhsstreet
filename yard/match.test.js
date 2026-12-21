@@ -180,11 +180,11 @@ test("house drives start at zero, sacks cannot score and yardage never resets do
   assert.deepEqual([g.attack, g.spot, g.down, ...g.score], [0, 0, 1, 0, 7]);
 });
 
-test("a keeper is charged at snap only once per possession", () => {
+test("a handoff is charged at snap only once per possession", () => {
   const g = new Match();
   g.action("r");
   g.action("1");
-  assert.ok(!g.keeper && !g.runUsed);
+  assert.ok(!g.handoff && !g.runUsed);
   g.action("r");
   g.action(" ");
   g.action("1");
@@ -192,12 +192,12 @@ test("a keeper is charged at snap only once per possession", () => {
   g.end("Tackled", 9);
   g.setup();
   g.action("r");
-  assert.ok(!g.keeper);
+  assert.ok(!g.handoff);
   g.end("Picked off", 9, true);
   g.setup();
   assert.ok(!g.runUsed);
 });
-test("a delayed blitz opens the line without using a keeper", () => {
+test("a delayed blitz opens the line without using a handoff", () => {
   const g = new Match(lineup, () => 0.95);
   g.action(" ");
   for (let i = 0; i < 80; i++) g.step(1 / 90, 0, 1);
@@ -278,4 +278,124 @@ test("an unprotected CPU quarterback reads pressure and throws hot", () => {
   assert.ok(g.release && g.blitz);
   for (let i = 0; i < 65 && !g.flight; i++) g.step(1 / 90);
   assert.ok(g.flight);
+});
+
+for (const key of ["r", "l"]) {
+  test(key + " transfers to the back and allows one forward throw", () => {
+    const g = new Match(lineup, () => 0.5);
+    g.action(key);
+    g.action(" ");
+    for (let i = 0; i < 90 && g.carrier.slot === 0; i++) {
+      g.step(1 / 90, 0, 1, true);
+      assert.ok(g.off[0].z <= g.spot);
+    }
+    assert.equal(g.carrier, g.off[3]);
+    assert.equal(g.user, g.carrier);
+    assert.ok(!g.passed && g.runUsed);
+    g.action("1");
+    assert.equal(g.flight.target, g.off[1]);
+    assert.ok(g.passed);
+    while (g.flight) g.step(1 / 90);
+    g.action("2");
+    assert.ok(!g.flight);
+  });
+}
+test("the back cannot throw after crossing and retreating", () => {
+  const g = new Match(lineup, () => 0.5);
+  g.action("r");
+  g.action(" ");
+  for (let i = 0; i < 55; i++) g.step(1 / 90);
+  g.carrier.z = 1;
+  g.step(1 / 90);
+  g.carrier.z = -1;
+  g.action("1");
+  assert.ok(g.crossed && !g.flight);
+});
+
+import { assignment, readBall, contest } from "./coverage.js";
+test("a corner reacts only after recognition and within closing range", () => {
+  const g = new Match();
+  g.action(" ");
+  g.action("1");
+  const f = g.flight,
+    d = g.def[1];
+  d.x = f.tx;
+  d.z = f.tz;
+  assert.equal(readBall(d, f), false);
+  f.age = f.duration - 0.01;
+  assert.ok(readBall(d, f));
+  d.x += 8;
+  assert.equal(readBall(d, f), false);
+});
+test("a receiver can shield the catch point from a trailing corner", () => {
+  const g = new Match(),
+    r = g.off[1],
+    d = g.def[1];
+  const f = { x: 0, z: 0, tx: 0, tz: 12, age: 0.8, challenged: new Set() };
+  r.x = d.x = 0;
+  r.z = 12;
+  d.z = 12.45;
+  assert.equal(contest(d, r, f).pick, 0);
+  d.z = 11.55;
+  assert.ok(contest(d, r, f).pick > 0);
+  d.stun = 1;
+  assert.equal(contest(d, r, f).pressure, 0);
+});
+test("zone carries a receiver through a seam and help shades repeated targets", () => {
+  const g = new Match();
+  g.action(" ");
+  g.cover = 0.05;
+  const a = g.off[1],
+    d = g.def[1];
+  a.x = -10;
+  a.z = 9;
+  assert.ok(assignment(g, d)[1] > 9);
+  a.x = 2;
+  assert.equal(assignment(g, d)[1], 6);
+  g.history[2] = 2;
+  assert.ok(assignment(g, g.def[0])[0] > 0);
+});
+test("all nine passing patterns and four run lanes are reachable", () => {
+  const g = new Match(),
+    patterns = new Set();
+  for (let i = 0; i < 3; i++) {
+    for (const k of ["1", "2", "3"]) {
+      g.action(k);
+      patterns.add(JSON.stringify(g.targets().map((p) => g.path(p))));
+    }
+    g.action("p");
+  }
+  assert.equal(patterns.size, 9);
+  for (let i = 0; i < 4; i++) {
+    g.action("r");
+    assert.equal(g.runType, i);
+  }
+});
+test("a finished route converts to new cuts while the pocket holds", () => {
+  const g = new Match(lineup, () => 0.95);
+  g.action(" ");
+  const r = g.off[3];
+  let cuts = new Set();
+  for (let i = 0; i < 600; i++) {
+    g.step(1 / 90);
+    if (r.cut) cuts.add(r.cut);
+  }
+  assert.ok(cuts.size > 1);
+  assert.equal(g.phase, "live");
+});
+test("closing helpers contribute to one mass-weighted gang tackle", () => {
+  const g = new Match(lineup, () => 0.99);
+  g.action(" ");
+  const c = g.carrier,
+    [d, h] = g.def;
+  Object.assign(d, { x: 0.85, z: c.z, vx: -4 });
+  Object.assign(h, { x: -1.35, z: c.z, vx: 7 });
+  g.step(1 / 90);
+  assert.equal(g.note, "Gang tackle");
+  assert.equal(g.tacklers.length, 2);
+  assert.ok(g.tacklers.includes(h));
+  assert.equal(h.slideX, c.slideX);
+  assert.equal(h.slideZ, c.slideZ);
+  g.setup();
+  assert.equal(g.tacklers.length, 0);
 });

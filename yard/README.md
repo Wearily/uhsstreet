@@ -15,8 +15,9 @@ On the title screen, use Up and Down to choose a mode, Left and Right to preview
 | 1 / 2 / 3 | Choose a play before the snap, then pass to that receiver before crossing the blue line |
 | 4 | Toggle center block or route before the snap. Throw to the released center during play |
 | Shift + receiver | Lob over underneath coverage. A normal press throws a faster pass |
-| R | Toggle the one designed QB keeper per drive before the snap |
-| B | Send the defensive lineman during a play. A blitz or a defender crossing the line frees the QB to scramble without using the keeper |
+| P | Cycle three passing pages. Use 1, 2 or 3 to select a concept |
+| R | Cycle Dive, Counter, Sweep and Pitch for back 3. L selects Pitch directly. Snapping spends the one designed run per drive. Throw with 1 or 2 before crossing the line, or run |
+| B | Send the defensive lineman during a play. A blitz or a defender crossing the line frees the QB to scramble without using the designed run |
 | Space | Snap, juke, cut off a side wall, dive on defense or skip a result |
 | WASD / arrows | Move relative to the camera. Use W to run upfield or close on the opposing offense |
 | Shift | Sprint while stamina lasts |
@@ -43,3 +44,7 @@ Use Node 22.12+ and npm. Run `npm ci`, `npm test`, and `npm run build` from this
 On defense, **4** switches the defensive lineman between the line and a five-yard cushion before the snap. **B** calls a live blitz from either depth. An exposed CPU quarterback can throw early under pressure.
 
 The generic head in **head.json** was cropped and rescaled from the [MakeHuman base](https://github.com/makehumancommunity/makehuman/tree/master/makehuman/data/3dobjs) with an equal blend of the three young male [macrodetails targets](https://github.com/makehumancommunity/makehuman/tree/master/makehuman/data/targets/macrodetails). The source assets were released under CC0 by the MakeHuman contributors including Data Collection AB, Joel Palmius, Jonas Hauquier and Manuel Bastioni. All players share the same placeholder geometry.
+
+Receivers keep working after their initial routes. They look for space between defenders, come back toward a scrambling passer and clear lanes for one another. The safety shades repeated targets. On a throw, defenders need time to read the ball and enough speed to close the distance. A receiver can shield the ball from a trailing defender.
+
+**motion.js** layers two-handed ball handling and coordinated tackle poses on the animated rig. Up to two approaching defenders can join the primary tackler. The group shares momentum based on each player's weight and velocity.

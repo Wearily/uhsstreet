@@ -30,7 +30,9 @@ function contactAngle(g, x, z) {
       score -= Math.max(0, 1.9 - across) ** 2;
     }
     const d = g.tackler;
-    score += Math.abs((d.x - g.carrier.x) * dz - (d.z - g.carrier.z) * dx);
+    if (d)
+      score += Math.abs((d.x - g.carrier.x) * dz - (d.z - g.carrier.z) * dx);
+    else score += -dz * 1.4 + Math.abs(dx) * 0.95;
     if (score > best) {
       angle = theta;
       best = score;
@@ -55,6 +57,7 @@ export function trackPlay(camera, g, x, z, close, dt) {
   if (!reset && dt === 0) return;
   const defending = side === -1;
   const run = !f && (g.passed || g.crossed || g.loose);
+  const pick = g.phase === "dead" && g.note === "Picked off";
   const impact = close && g.phase === "dead" && g.tackler;
   const score = g.phase === "dead" && g.note.includes("Touchdown");
   const chase = run && close && !g.loose;
@@ -115,16 +118,21 @@ export function trackPlay(camera, g, x, z, close, dt) {
     fz - side * depth,
   );
   const aim = new T.Vector3(fx, fy, fz + side * lead);
-  if (impact || score) {
+  if (impact || score || pick) {
     const cx = impact ? (x + g.tackler.x) / 2 : x,
       cz = impact ? (z + g.tackler.z) / 2 : z;
-    const theta = impact
-      ? contactAngle(g, cx, cz)
-      : Math.atan2(2.6, x > 0 ? -3.6 : 3.6);
-    const r = impact ? 5.15 + g.timer * 0.32 : 4.6;
+    const theta =
+      impact || pick
+        ? contactAngle(g, cx, cz)
+        : Math.atan2(2.6, x > 0 ? -3.6 : 3.6);
+    const r = pick
+      ? (close ? 4.8 : 8.5) + g.timer * 0.63
+      : impact
+        ? 5.15 + g.timer * 0.32
+        : 4.6;
     eye.set(
       cx + Math.cos(theta) * r,
-      impact ? 1.72 : 1.1,
+      pick ? 2.15 : impact ? 1.72 : 1.1,
       cz + Math.sin(theta) * r,
     );
     aim.set(cx, impact ? 0.74 : 1.08, cz);
@@ -136,11 +144,16 @@ export function trackPlay(camera, g, x, z, close, dt) {
       const start = Math.atan2(b, a),
         delta = theta - start;
       const angle =
-        start + clamp(damp(0, Math.atan2(Math.sin(delta), Math.cos(delta)), 6, dt),-4*dt,4*dt);
-      const radius = damp(Math.hypot(a, b), r, 7, dt);
+        start +
+        clamp(
+          damp(0, Math.atan2(Math.sin(delta), Math.cos(delta)), 6, dt),
+          -4 * dt,
+          4 * dt,
+        );
+      const radius = damp(Math.hypot(a, b), r, pick ? 4.5 : 7, dt);
       eye.set(
         cx + radius * Math.cos(angle),
-        damp(camera.position.y, eye.y, 7, dt),
+        damp(camera.position.y, eye.y, pick ? 4.5 : 7, dt),
         cz + radius * Math.sin(angle),
       );
     }
@@ -150,10 +163,10 @@ export function trackPlay(camera, g, x, z, close, dt) {
     rigs.set(camera, rig);
     camera.position.copy(eye);
   } else {
-    if (impact || score) camera.position.copy(eye);
+    if (impact || score || pick) camera.position.copy(eye);
     else
       camera.position.lerp(eye, 1 - Math.exp(-dt * (f ? 10 : chase ? 6 : 7)));
-    rig.aim.lerp(aim, 1 - Math.exp(-dt * (f ? 14 : 10)));
+    rig.aim.lerp(aim, 1 - Math.exp(-dt * (pick ? 18 : f ? 14 : 10)));
   }
   rig.phase = g.phase;
   camera.lookAt(rig.aim);

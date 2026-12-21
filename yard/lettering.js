@@ -41,6 +41,12 @@ export function diagram(i, defense) {
         "M10 32V21L32 6M41 32L55 22M72 32V21L50 6",
         "M10 32V5M41 32L60 21M72 32V5",
         "M10 32V22L65 8M41 32L64 29M72 32V22L17 8",
+        "M10 32V23L65 6M41 32L68 26M72 32V20L78 14",
+        "M10 32V25L60 6M41 32L55 26M72 32V25L17 16",
+        "M10 32V20L50 5M41 32L14 25M72 32V20L78 6",
+        "M10 32V28L69 23M41 32V6M72 32V26L14 18",
+        "M10 32V7L4 20M41 32L28 6M72 32V7L78 20",
+        "M10 32V21L54 6M41 32L7 26V6M72 32V21L36 14",
       ];
   return `<svg viewBox="0 0 82 38" fill="none" stroke="currentColor" stroke-width="2"><defs><marker id="a${i}" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L6 3 0 6Z" stroke="none" fill="currentColor"/></marker></defs>${routes[
     i
