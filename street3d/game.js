@@ -145,7 +145,7 @@ function mkPlayer(team, i, role, x, y) {
     face: team === G.offense ? 0 : Math.PI,
     maxSpeed: (lineman ? 5.6 : 6.2) + d.speed * 0.032,
     route: null, routeIdx: 0, contDir: null, job: null,
-    stun: 0, downed: false, dive: 0, juke: 0, jukeSide: 0, jukeCD: 0, stiff: 0, stiffCD: 0,
+    stun: 0, downed: false, dive: 0, juke: 0, jukeSide: 0, jukeCD: 0, stiff: 0, stiffCD: 0, hurdle: 0, hurdleCD: 0,
     blockedBy: null, blocking: null, blockT: 0, shed: 0, tackleCD: 0, blockTarget: null,
     anim: Math.random() * 6, scramble: false,
   };
@@ -239,6 +239,13 @@ function juke(p, side) {
   SFX.juke(); fxEvent('juke', p.x, p.y, { dx: attackDir(p.team) * 0.4, dz: -p.jukeSide, side: p.jukeSide });
   const near = G.players.some(o => o.team !== p.team && o.stun <= 0 && dist(o, p) < 2.8);
   if (near) { addHype(p.team, 5); popup(p.x, p.y, 'JUKE!', '#7cf'); }
+}
+
+function hurdle(p) {
+  if (p.hurdleCD > 0 || p.stun > 0 || p.juke > 0) return;
+  p.hurdle = 0.55; p.hurdleCD = 1.6;
+  tone(420, 0.14, 'triangle', 0.05, 380);
+  if (G.players.some(o => o.team !== p.team && o.stun <= 0 && dist(o, p) < 2.6)) { addHype(p.team, 6); popup(p.x, p.y, 'HURDLE!', '#7cf'); }
 }
 
 function stiffArm(p) {
@@ -538,6 +545,7 @@ function userInput() {
     else if (p.team !== holderTeam || (b.state === 'air' && p.team !== G.offense)) dive(p);
   }
   if (hit('KeyF') && b.state === 'held' && b.holder === p) stiffArm(p);
+  if (hit('KeyC') && b.state === 'held' && b.holder === p && m !== 'pocket') hurdle(p);
   if (hit('KeyQ', 'KeyE')) switchPlayer();
   if (hit('KeyX')) activateFire(G.user);
 }
@@ -564,6 +572,7 @@ function updateLive(dt) {
   for (const p of G.players) {
     p.jukeCD = Math.max(0, p.jukeCD - dt);
     p.stiffCD = Math.max(0, p.stiffCD - dt); p.stiff = Math.max(0, p.stiff - dt);
+    p.hurdleCD = Math.max(0, p.hurdleCD - dt); p.hurdle = Math.max(0, p.hurdle - dt);
     p.tackleCD = Math.max(0, p.tackleCD - dt);
     p.shed = Math.max(0, p.shed - dt);
     if (p.stun > 0) { p.stun -= dt; if (p.stun <= 0) p.downed = false; }
@@ -676,6 +685,7 @@ function updateLive(dt) {
       let c = 0.55 + (o.d.tackle - h.d.power) / 170;
       if (o.dive > 0) c += 0.2;
       if (h.juke > 0) c *= 0.3;
+      if (h.hurdle > 0) c *= o.dive > 0 ? 0.05 : 0.55;
       if (G.fire[h.team] > 0) c *= 0.5;
       if (G.fire[o.team] > 0) c += 0.2;
       if (mode() === 'pocket') c += 0.2;
@@ -1438,6 +1448,7 @@ function poseModel(p, m, dt) {
   else if (p.stun > 0 && G.screen === 'live') playClip(m, 'Hit_Chest', { once: true, fade: 0.08, speed: 1.2 });
   else if (celebrating) playClip(m, G.celeb === p ? 'Dance_Loop' : 'Jump_Loop', { speed: G.celeb === p ? 1.2 : 1 });
   else if (throwing) playClip(m, 'Punch_Cross', { once: true, fade: 0.06, speed: 1.5 });
+  else if (p.hurdle > 0) { playClip(m, 'Jump_Start', { once: true, fade: 0.06, speed: 1.3 }); lift = 1; pitch = 0.2; }
   else if (p.stiff > 0) { playClip(m, 'Punch_Jab', { once: true, fade: 0.05, speed: 1.6 }); pitch = 0.1; }
   else if (p.blocking || p.blockedBy) { playClip(m, 'Push_Loop', { speed: 1.3 }); pitch = 0.15; }
   else if (sp < 0.7) playClip(m, G.screen === 'live' && p.role === 'QB' && mode() === 'pocket' ? 'Crouch_Idle_Loop' : 'Idle_Loop');
@@ -1447,7 +1458,7 @@ function poseModel(p, m, dt) {
   m.pitch += (pitch - m.pitch) * Math.min(1, dt * 14);
   m.roll += (roll - m.roll) * Math.min(1, dt * 16);
   m.tilt.rotation.set(m.roll, 0, -m.pitch);
-  m.tilt.position.y = lift * Math.min(1, m.pitch);
+  m.tilt.position.y = p.hurdle > 0 ? Math.sin((1 - p.hurdle / 0.55) * Math.PI) * 1.1 : lift * Math.min(1, m.pitch);
   m.mixer.update(dt);
   // on fire glow
   const fire = G.fire[p.team] > 0;
