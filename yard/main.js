@@ -1,3 +1,5 @@
+import {wall} from "./surfaces.js"
+import {wordmark,diagram} from "./lettering.js"
 import * as T from "three";
 import { athlete, pigskin } from "./art.js";
 import { west } from "./west.js";
@@ -19,7 +21,7 @@ let mode = "home",
   game,
   ids = [...lineup],
   picked = -1,
-  models = [],
+  menuIndex=0,
   keys = new Set(),
   clock = 0,
   signature = "",
@@ -88,22 +90,20 @@ function profile() {
     "</div>"
   );
 }
+function highlight(index){
+ const buttons=ui.querySelectorAll('nav button')
+ menuIndex=(index+buttons.length)%buttons.length
+ buttons.forEach((b,i)=>b.classList.toggle('hot',menuIndex===i))
+}
 function menu() {
   mode = "home";
   labels.innerHTML = "";
   picked = -1;
-  ui.innerHTML =
-    '<section id="home"><header><div class="row"><span class="logo">UHS</span> &nbsp; Street Football</div><div>Paul Goode • Field E &nbsp; / &nbsp; <b>05 v 05</b></div></header><div id="intro"><small>Pick-up football &nbsp; // &nbsp; Vol. 01</small><h1><span>UHS</span><br>STREET</h1></div><nav>' +
-    button(
-      '<div class="row">Quick match <span>➜</span></div>',
-      "play",
-      "primary",
-    ) +
-    button("Lineups", "teams") +
-    button("How to play", "help") +
-    "</nav>" +
-    profile() +
-    "<footer>First to 21 &nbsp; <b>///</b> &nbsp; Presidio &nbsp; / &nbsp; San Francisco</footer></section>";
+  ui.innerHTML=`<section id="home"><div id="intro">${wordmark()}</div>
+  <nav>${button('Play now','play')}${button('Lineups','teams')}${button('How to play','help')}</nav>
+  ${profile()}<footer><i>Enter</i> Select &nbsp; <i>↑ ↓</i> Menu &nbsp; <i>← →</i> Player</footer></section>`
+  highlight(menuIndex)
+  ui.querySelectorAll("nav button").forEach((b,i)=>b.onpointerenter=()=>highlight(i))
 }
 const attrs = [
   "Long speed",
@@ -235,7 +235,8 @@ onkeydown = (e) => {
   if (mode === "play") {
     game.action(k);
     if (k === " ") beep(180);
-  } else if (mode === "home" && k === "enter") start();
+  } else if(mode==="home"&&(k==="enter"||k===" ")){e.preventDefault();ui.querySelectorAll('nav button')[menuIndex].click()}
+else if(mode==="home"&&(k==="arrowdown"||k==="arrowup")){highlight(menuIndex+(k==="arrowdown"?1:-1));beep(360,.04)}
   else if (mode === "home" && k.startsWith("arrow"))
     $(k === "arrowleft" ? "[data-do=prev]" : "[data-do=next]").click();
 };
@@ -280,7 +281,7 @@ function hud() {
       ? plays
           .map((v, i) =>
             button(
-              i + 1 + " " + v,
+              diagram(i,g.attack)+(i+1)+" "+v,
               "key" + (i + 1),
               g.call === i ? "chosen" : "",
             ),
@@ -314,6 +315,7 @@ await Promise.all(
     document.fonts.load("30px " + font),
   ),
 );
+document.documentElement.style.setProperty("--concrete", "url("+wall.src+")");
 const site = west(scene);
 let ball = pigskin(scene);
 const cache = new Map();
@@ -379,7 +381,11 @@ function showLabel(p, content, index) {
   let tag =
     labels.children[index] ||
     labels.appendChild(document.createElement("span"));
-  tag.textContent = content;
+  tag.textContent = content
+ if(content.includes(" • ")){
+ const icon=document.createElement("i");icon.textContent=content[0]
+ tag.replaceChildren(icon,content.split(" • ")[1])
+ }
   point.set(p.x, p.slot === 0 ? 2.15 : 1.85, p.z).project(camera);
   tag.style.left = (point.x + 1) * 50 + "%";
   tag.style.top = (1 - point.y) * 50 + "%";
@@ -391,15 +397,15 @@ function draw() {
   scrimmage.visible = marker.visible = ring.visible = playing;
   if (!playing) {
     let m = model(chosen, ids.indexOf(chosen) >= 5 && ids.indexOf(chosen) < 10);
-    let offset = mode === "teams" ? 0.495 : 0.417;
+    let offset = mode === "teams" ? 0.55 : 0.44;
     m.root.visible = true;
     m.root.rotation.z = 0;
     m.root.position.set(0, 0, 32);
-    m.root.rotation.y = -0.44;
-    m.pose(clock, { vx: 0, vz: 0 }, true, true);
+    m.root.rotation.y = mode==="teams"?-.44:-.63;
+    m.pose(clock,{vx:0,vz:mode==="teams"?0:7},true,true);
     follow(m);
-    camera.position.set(-0.24, 0.52, 32 + Math.max(2.4, 2.18 / camera.aspect));
-    camera.lookAt(0, 1.025, 32);
+    camera.position.set(-.24,.46,32+Math.max(mode==="teams"?3.06:2.62,2.04/camera.aspect));
+    camera.lookAt(0,mode==="teams"?1.02:.96,32);
     camera.setViewOffset(
       innerWidth,
       innerHeight,

@@ -529,17 +529,16 @@ export function dressAthlete(THREE, ctx) {
   for (const sd of ['l', 'r']) {
     const s = SIDE[sd], th = B('thigh' + sd).p, sh = B('shin' + sd).p, ft = B('foot' + sd).p, toe = B('toe' + sd).p;
     const legSet = new RegExp('thigh' + sd + '|shin' + sd);
-    if (ctx.streetKit) {
-      band({mat:2,A:th,B:sh,t0:0.1,t1:1.08,rings:10,sectors:20,round:.58,pad:k=>.004+.025*k+.007*Math.sin(k*14),set:legSet,rmax:.15,color:k=>k===1?col.black:col.pants,skin:'thigh'+sd});
-      if(ctx.longPants) band({mat:2,A:sh,B:ft,t0:-.09,t1:1.08,rings:14,sectors:18,round:.53,pad:k=>.021+.014*k+.006*Math.sin(k*19),set:legSet,rmax:.14,color:k=>mix(col.pants,col.black,.1*Math.sin(23*k)+.1),skin:'shin'+sd});
-    }
+    if (!ctx.pants) {
     // baggy shorts leg + hem trim
     band({ A: th, B: sh, t0: 0.42, t1: 0.86, rings: 4, sectors: 14, round: 0.3, pad: k => 0.004 + 0.017 * k, lip0: false, set: legSet,
       color: k => (k >= 0.99 ? col.accent : col.pants), skin: 'thigh' + sd });
     band({ A: th, B: sh, t0: 0.795, t1: 0.862, rings: 1, sectors: 14, round: 0.3, pad: k => 0.004 + 0.017 * (0.85 + 0.15 * k) + 0.004, set: legSet, color: col.accent, skin: 'thigh' + sd });
     // side stripe on the shorts
     band({ A: th, B: sh, t0: 0.02, t1: 0.66, rings: 3, sectors: 3, phi0: s * (Math.PI / 2 - 0.3), phi1: s * (Math.PI / 2 + 0.3), pad: k => 0.007 + 0.022 * Math.max(0, k - 0.3), set: legSet, color: col.accent2 === col.pants ? col.accent : col.accent2, skin: 'thigh' + sd, lip0: false, lip1: false });
+    }
     const shSet = new RegExp('shin' + sd + '|foot' + sd), knSet = new RegExp('shin' + sd + '|thigh' + sd), ftSet = triSet(M, new RegExp('foot' + sd + '|toe' + sd));
+    if (!ctx.longPants) {
     const legOn = style.legSide === (sd === 'l' ? 'left' : 'right') ? style.leg : 'none';
     if (legOn === 'kneepad') {
       band({ A: sh, B: ft, t0: -0.11, t1: 0.15, rings: 3, sectors: 12, pad: k => 0.011 + 0.008 * Math.sin(k * Math.PI), round: 0.5, set: knSet, color: k => (k > 0.3 && k < 0.7 ? col.grey : col.black), skin: 'shin' + sd });
@@ -552,6 +551,7 @@ export function dressAthlete(THREE, ctx) {
       band({ A: sh, B: ft, t0: 0.2, t1: 0.265, pad: 0.0055, set: shSet, color: stripeA, skin: 'shin' + sd });
       band({ A: sh, B: ft, t0: 0.3, t1: 0.365, pad: 0.0055, set: shSet, color: stripeB, skin: 'shin' + sd });
     } else band({ A: sh, B: ft, t0: 0.56, t1: 0.63, pad: 0.0055, set: shSet, color: stripeA, skin: 'shin' + sd });
+    }
     // high-top ankle collar (padded)
     band({ A: sh, B: ft, t0: 0.8, t1: 1.0, rings: 3, sectors: 12, round: 0.4, pad: k => 0.008 + 0.009 * Math.sin(Math.min(1, k * 1.5) * Math.PI * 0.5), set: shSet, color: k => (k < 0.2 ? shoeAcc : shoeC), skin: 'shin' + sd, lip1: false });
     // --- sneaker: chunky sole wrapped around the foot outline, bends at the toe joint
@@ -598,7 +598,7 @@ export function dressAthlete(THREE, ctx) {
 
   // ---- body tints (gloves, socks, sneakers) on the body's own vertex colours -------------------
   const restore = [];
-  const tints = [[/foot|toe/, shoeC], [/shin/, sockC]];
+  const tints = [[/foot|toe/, shoeC], [/shin/, ctx.longPants ? col.pants : sockC]];
   if (style.gloves) tints.push([/hand|findex|fmiddle|fring|fpinky|thumb/, lum(col.team) < 0.1 ? col.grey : col.black]);
   meshes.forEach((m, mi) => {
     const ca = m.geometry.attributes.color; if (!ca) return;
@@ -652,14 +652,6 @@ export function dressAthlete(THREE, ctx) {
   geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
   geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
-  if(ctx.denim){
-    const uv = new Float32Array(nv*2)
-    for(let i=0;i<nv;i++){
-      uv[2*i]=.5+pos[3*i]*1.8
-      uv[2*i+1]=pos[3*i+1]*1.25+pos[3*i+2]*.14
-    }
-    geo.setAttribute('uv',new THREE.BufferAttribute(uv,2))
-  }
   geo.applyMatrix4(xf);
   const sh = shared(THREE);
   const attachSkinned = (g, material) => {
@@ -671,8 +663,9 @@ export function dressAthlete(THREE, ctx) {
     m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true;
     return m;
   };
-  const gearMesh = attachSkinned(geo, [sh.matte, sh.gloss, ctx.denim || sh.matte]);
+  const gearMesh = attachSkinned(geo, [sh.matte, sh.gloss]);
   const out = [gearMesh];
+  if (ctx.pants) out.push(ctx.pants({attachSkinned,xf,bones:M.bone}));
   if (ctx.streetKit) out.push(ctx.streetKit({attachSkinned,xf,bones:M.bone}));
 
   // ---- name + number decals (one canvas, one skinned mesh that bends with the torso) -------------

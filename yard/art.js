@@ -84,6 +84,7 @@ import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { dressAthlete } from "../street3d/gear.js";
 import rig from "../street3d/assets/athlete.glb";
 import { cloth } from "./surfaces.js";
+import {pants} from "./pants.js"
 import { sculpt } from "./face.js";
 const jeans = new T.Texture(cloth);
 jeans.needsUpdate = true;
@@ -169,7 +170,7 @@ export function athlete(scene, a, id, away) {
   dressAthlete(T, {
     numbers: false,
     sculpt,
-    denim,
+    pants:pants(denim,id%3!==1,new T.Color(team.pants)),
     longPants: id % 3 !== 1,
     streetKit: jersey(player, team),
     root,
@@ -244,6 +245,10 @@ export function athlete(scene, a, id, away) {
       mixer.update(
         last == null ? 0.03 : Math.min(0.125, Math.max(0, t - last)),
       );
+      if(hero&&speed>4){
+        action.time=action.getClip().duration*(.26+.014*Math.sin(t*1.2))
+        mixer.update(0)
+      }
       last = t;
       if (holding) {
         root.updateMatrixWorld(true);
