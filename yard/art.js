@@ -229,22 +229,41 @@ export function athlete(scene, a, id, away) {
     pose(t, p, holding, hero = false, ready = false) {
       const speed = Math.hypot(p.vx, p.vz);
       layer.reset();
-      const down = p.hit == null ? 0 : T.MathUtils.smoothstep(p.hit, 0.2, 1);
+
       const dive = p.recovery
         ? T.MathUtils.smoothstep(p.recovery, 0, 0.32)
         : p.move && !holding && !p.stun
           ? T.MathUtils.smoothstep(0.4 - p.move, 0, 0.35)
           : 0;
-      const tilt = down * (p.wrapping ? 1.26 : -1.55) + dive * 1.03;
-      root.rotation.x = tilt;
-      root.position.set(
-        p.wrapping ? 0.26 * height * down : 0,
-        (1 - Math.cos(tilt)) * (p.wrapping ? 0.21 : 0.225) * height -
-          (ready && !holding && p.slot !== 3 && p.slot !== 4 ? 0.045 : 0),
-        -Math.sin(tilt) * height * (dive ? 0.38 : p.wrapping ? 0.67 : 1.04),
-      );
+      if (p.fall) {
+        const { left, right, hip, time } = p.fall;
+        const x = right.clone().sub(left).normalize();
+        const y = left.clone().lerp(right, 0.5).sub(hip).normalize();
+        const z = x.clone().cross(y).normalize();
+        x.crossVectors(y, z).normalize();
+        const basis = new T.Matrix4().makeBasis(x, y, z);
+        const q = outer.quaternion
+          .clone()
+          .invert()
+          .multiply(new T.Quaternion().setFromRotationMatrix(basis));
+        const blend = T.MathUtils.smoothstep(time, 0, 0.105);
+        root.quaternion.identity().slerp(q, blend);
+        root.position
+          .set(0, -0.895 * height, 0.024 * height)
+          .applyQuaternion(root.quaternion);
+        root.position.y += hip.y;
+      } else {
+        const tilt = dive * 1.03;
+        root.rotation.set(tilt, 0, 0);
+        root.position.set(
+          0,
+          (1 - Math.cos(tilt)) * 0.225 * height -
+            (ready && !holding && p.slot !== 3 && p.slot !== 4 ? 0.045 : 0),
+          -Math.sin(tilt) * height * 0.38,
+        );
+      }
       const name =
-        p.hit != null || dive > 0
+        p.fall || dive > 0
           ? "Idle_Loop"
           : p.celebrate
             ? "Dance_Loop"
@@ -311,7 +330,7 @@ export function athlete(scene, a, id, away) {
           !p.pocket &&
           !p.intercept &&
           !p.throwing &&
-          p.hit == null &&
+          !p.fall &&
           !p.giving
         ) {
           const tuck = p.secure ? 1 - p.secure / 0.31 : 1;

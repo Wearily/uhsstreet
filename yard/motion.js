@@ -32,8 +32,16 @@ export function motion(skeleton, root, height) {
       a = bones["DEF-upper_arm" + suffix],
       b = bones["DEF-forearm" + suffix],
       h = bones["DEF-hand" + suffix];
-    const shoulder = world(a),
-      goal = pt(x, y, z);
+    solve(
+      a,
+      b,
+      h,
+      pt(x, y, z),
+      pt(s * 0.54, high ? 1.53 : 0.86, high ? -0.45 : 0.03),
+    );
+  }
+  function solve(a, b, h, goal, poleTarget) {
+    const shoulder = world(a);
     const l = shoulder.distanceTo(world(b)),
       m = world(b).distanceTo(world(h));
     const line = goal.clone().sub(shoulder),
@@ -43,9 +51,7 @@ export function motion(skeleton, root, height) {
         l + m - 0.001,
       );
     line.normalize();
-    const pole = pt(s * 0.54, high ? 1.53 : 0.86, high ? -0.45 : 0.03).sub(
-      shoulder,
-    );
+    const pole = poleTarget.clone().sub(shoulder);
     pole.addScaledVector(line, -pole.dot(line)).normalize();
     const along = (l * l + len * len - m * m) / (2 * len);
     const elbow = shoulder
@@ -79,33 +85,51 @@ export function motion(skeleton, root, height) {
       hinge(bones["DEF-shin" + side], amount * 2);
       hinge(bones["DEF-foot" + side], -amount);
     }
-    if (p.hit != null) {
-      const u = p.hit,
-        wrap = p.wrapping;
-      const fold = smooth(u, 0, 0.38),
-        down = smooth(u, 0.23, 0.98);
-      turn(spine, (wrap ? 0.44 : 0.27) * fold * (1 - 0.68 * down), 0.18 * fold);
-      // The near knee buckles first, then the trailing leg folds on impact.
-      bend("L", fold * (wrap ? 0.46 : 0.32));
-      bend("R", fold * (wrap ? 0.18 : 0.6));
-      // Settle the feet onto the turf as the upper body is supported
-      // by the runner. Leave the outside knee bent underneath the hip.
-      if (wrap) {
-        hinge(bones["DEF-thighL"], -0.17 * down);
-        hinge(bones["DEF-thighR"], -0.36 * down);
-      }
-      turn(head, (wrap ? -0.43 : -0.23) * down, (wrap ? 0.42 : 0.12) * fold);
-      if (wrap)
-        for (const s of [-1, 1])
-          arm(
-            s,
-            0.22 * s - 0.19 * down,
-            1.04 - 0.12 * fold,
-            0.55 - 0.18 * down,
+    if (p.fall) {
+      const { feet, grip, hip, time, left, right } = p.fall;
+      const fold = smooth(time, 0, 0.16);
+      const center = left.clone().lerp(right, 0.5);
+      turn(head, -0.18 * fold, grip ? 0.26 * fold : 0);
+      for (let i = 0; i < 2; i++) {
+        const s = i ? 1 : -1,
+          suffix = i ? "L" : "R";
+        const thigh = bones["DEF-thigh" + suffix],
+          shin = bones["DEF-shin" + suffix],
+          ankle = bones["DEF-foot" + suffix];
+        const pole = pt(0.27 * s, 0.5, 0.64);
+        pole.y = Math.max(pole.y, 0.32);
+        solve(thigh, shin, ankle, world(ankle).lerp(feet[i], fold), pole);
+        // The defender follows the moving grip point, releasing the outside
+        // arm to brace when the shoulder reaches the ground.
+        if (grip) {
+          const target = grip
+            .clone()
+            .addScaledVector(right.clone().sub(left), s * 0.47);
+          if (i === 1 && center.y < 0.58) {
+            const brace = pt(0.42, 1.29, 0.4);
+            brace.y = 0.09;
+            target.lerp(brace, 1 - smooth(center.y, 0.22, 0.58));
+          }
+          target.y = Math.max(0.095, target.y);
+          solve(
+            bones["DEF-upper_arm" + suffix],
+            bones["DEF-forearm" + suffix],
+            bones["DEF-hand" + suffix],
+            target,
+            pt(s * 0.62, 0.92, 0.12),
           );
-      else {
-        arm(-1, -0.12, 1.21, 0.26);
-        arm(1, 0.065, 1.24, 0.29);
+        } else if (!i) arm(-1, -0.15, 1.21, 0.25);
+        else {
+          const brace = pt(0.49, 1.18, 0.25);
+          brace.y = Math.max(0.095, Math.min(brace.y, hip.y - 0.18));
+          solve(
+            bones["DEF-upper_armL"],
+            bones["DEF-forearmL"],
+            bones["DEF-handL"],
+            brace,
+            pt(0.52, 0.93, 0.01),
+          );
+        }
       }
       return true;
     }

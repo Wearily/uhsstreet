@@ -1,3 +1,4 @@
+import { tackle } from "./tackle.js";
 import { readLane, evade } from "./running.js";
 import { assignment, readBall, contest } from "./coverage.js";
 import { BASE_STARS } from "./ratings.js";
@@ -108,6 +109,7 @@ export class Match {
   }
   setup() {
     this.tackler = null;
+    this.collision = null;
     this.tacklers = [];
     this.runType = -1;
     this.followLane = false;
@@ -137,6 +139,7 @@ export class Match {
         z: Math.min(LENGTH + END - 1, z + this.spot),
         vx: 0,
         vz: 0,
+        fall: null,
         slideX: 0,
         slideZ: 0,
         wall: 0,
@@ -462,7 +465,9 @@ export class Match {
   step(dt, x = 0, z = 0, sprint = false) {
     if (this.phase === "dead") {
       this.timer -= dt;
+      this.collision?.sample(2.2 - this.timer);
       for (let p of this.all) {
+        if (p.fall) continue;
         p.x = clamp(p.x + p.slideX * dt, -EDGE, EDGE);
         p.z = clamp(p.z + p.slideZ * dt, -4, LENGTH + END - 1);
         p.elevation = Math.max(0, p.elevation - dt * 1.65);
@@ -943,7 +948,7 @@ export class Match {
         (c.balance - d.tackle) * 0.052 +
         (c.boost ? 0.6 : 0) -
         (d.boost ? 0.6 : 0);
-      let chance =
+      const drive =
         0.12 -
         helpers.reduce(
           (n, h) => n + 0.07 + 0.018 * h.tackle + h.weight / 2200,
@@ -957,14 +962,25 @@ export class Match {
           : 0) -
         (d.move ? 0.34 : 0) -
         d.hit * 0.02;
-      if (this.random() < clamp(chance, 0.01, 0.96)) {
+      // Square hits absorb closing speed. A glancing arm tackle loses grip
+      // as the runner cuts across the defender's path.
+      const gap = distance(c, d) || 1;
+      const nx = (d.x - c.x) / gap,
+        nz = (d.z - c.z) / gap;
+      const dx = c.vx - d.vx,
+        dz = c.vz - d.vz;
+      const closing = dx * nx + dz * nz;
+      const slip =
+        Math.abs(dx * nz - dz * nx) / Math.max(5, Math.hypot(dx, dz));
+      if (drive + 0.34 * slip ** 2 + clamp(-closing * 0.034, 0, 0.15) > 0.48) {
         for (const h of helpers) h.stun = 0.6;
         d.stun = 1.3;
-        const transfer = clamp((0.36 * c.weight) / d.weight, 0.2, 0.6);
-        d.vx = (d.x > c.x ? 1 : -1) * 3 + c.vx * transfer;
-        d.vz = c.vz * transfer;
-        c.vx *= 1 - (0.16 * d.weight) / c.weight;
-        c.vz *= 1 - (0.16 * d.weight) / c.weight;
+        const impulse =
+          (1.6 + 0.5 * Math.max(0, closing)) / (1 / c.weight + 1 / d.weight);
+        d.vx += (nx * impulse) / d.weight;
+        d.vz += (nz * impulse) / d.weight;
+        c.vx -= (nx * impulse) / c.weight;
+        c.vz -= (nz * impulse) / c.weight;
         this.message("Broken tackle");
         if (!this.attack) this.heat = Math.min(100, this.heat + 35);
       } else {
@@ -983,14 +999,7 @@ export class Match {
         c.stun = 0.65;
         d.stun = 0.4;
         this.tackler = d;
-        this.hitAngle = Math.atan2(c.x - d.x, c.z - d.z);
-        this.hitDuration = clamp(
-          0.82 -
-            0.027 * Math.hypot(c.vx - d.vx, c.vz - d.vz) +
-            0.001 * (c.weight - d.weight),
-          0.46,
-          0.86,
-        );
+        this.collision = tackle(pile, EDGE, LENGTH);
         this.heat = Math.min(100, this.heat + (d === this.user ? 35 : 8));
         this.end(
           helpers.length
@@ -998,7 +1007,7 @@ export class Match {
             : c === this.off[0] && c.z <= this.spot
               ? "Sack"
               : "Tackled",
-          c.z,
+          this.house && c === this.off[0] && c.z <= 0 ? 0 : this.collision.spot,
         );
         return;
       }

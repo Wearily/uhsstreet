@@ -8,7 +8,7 @@ The new field is a stylized interpretation of the west side field in San Francis
 
 Serve this folder with `python3 -m http.server 8090 --bind 127.0.0.1` and open [the game](http://127.0.0.1:8090/) in a desktop WebGL 2 browser. The bundled index.html contains the game, roster, fonts and graphics. It needs no external downloads. The repository's original front page and other games remain separate.
 
-On the title screen, use Up and Down to choose a mode, Left and Right to preview players, and Enter to select. Choose **Lineups** to inspect a player. Select a second slot to swap, including across teams or with the bench. The first slot takes snaps, slots 1–3 run routes and the last slot blocks. Positions from the sheet are advisory. Changes last until you reload.
+On the title screen, use Up and Down to choose a mode, Left and Right to preview players, and Enter to select. Choose **Lineups** to inspect a player. Select a second slot to swap, including across teams or with the bench. Each team fields a QB, two WRs (keys 1 and 2), an RB (3) and a center (4). The RB runs routes on pass plays and takes designed runs. Positions from the sheet are advisory. Changes last until you reload.
 
 | Key | Action |
 | --- | --- |
@@ -17,7 +17,7 @@ On the title screen, use Up and Down to choose a mode, Left and Right to preview
 | Shift + receiver | Lob over underneath coverage. A normal press throws a faster pass |
 | Space during a pass | Tap once as the ring turns gold for extra catch reach or a defensive swat. Early taps leave the automatic catch active. |
 | P | Cycle three passing pages. Use 1, 2 or 3 to select a concept |
-| R | Cycle Dive, Counter, Sweep and Pitch for back 3. L selects Pitch directly. Snapping spends the one designed run per drive. The back follows the lane to the line until you steer. Throw with 1 or 2 before crossing the line, or run |
+| R | Cycle Dive, Counter, Sweep and Pitch for the RB. L selects Pitch directly. Snapping spends the one designed run per drive. The back follows the lane to the line until you steer. Throw with 1 or 2 before crossing the line, or run |
 | B | Send the defensive lineman during a play. A blitz or a defender crossing the line frees the QB to scramble without using the designed run |
 | Space | Snap, juke, cut off a side wall, dive on defense or skip a result |
 | WASD / arrows | Move relative to the camera. Use W to run upfield or close on the opposing offense |
@@ -25,7 +25,7 @@ On the title screen, use Up and Down to choose a mode, Left and Right to preview
 | Q | Lower your shoulder |
 | E | Switch to a nearby defender |
 | F | Spend full heat for two seconds of overdrive |
-| C | Switch between Auto (default) and Wide. Auto follows throws into the catch, tightens on runs and arcs around tackles. |
+| C | Switch between Auto (default) and Wide. Auto follows throws into the catch, tightens on runs and holds the same angle through tackles. |
 | Esc | Pause or resume |
 
 The gold ring marks your player. The yellow line marks the next first down in Classic only. Steer into the carrier to attempt a tackle. Completions, broken tackles and stops earn heat.
@@ -39,7 +39,7 @@ Use Node 22.12+ and npm. Run `npm ci`, `npm test`, and `npm run build` from this
 - **players.json** holds all 15 rows from the ratings sheet. The order determines jersey numbers. Keep this file and the bundle private unless you intend to publish the roster and measurements.
 - **west.js** uses [licensed texture scans](textures/README.md) for the turf, banners and sky, and places the playable turf on a westward extension of the shared Paul Goode scene. The main pitch remains alongside it.
 - **art.js** and **jersey.js** dress the animated athlete from the repository’s [CC0 Quaternius asset](../street3d/assets/CREDITS.txt). Height scales the rig. Weight relative to height changes width and depth. Faces, skin tones, hair and accessories are generic placeholders assigned by roster index. The DEF-head bone is the attachment point for custom portraits or meshes.
-- **match.js** advances gameplay at 90 steps per second. The field uses yards, with goal lines at 0 and 60. Ratings drive acceleration, speed, route cuts, throwing, hands, coverage, stamina, blocks and tackle rolls. Height scales pass release, catch radius, tackle reach and leverage. Weight changes acceleration, cutting, blocking and post-contact velocity. Contact combines projected momentum with a rating-based probability of breaking the tackle.
+- **match.js** advances gameplay at 90 steps per second. The field uses yards, with goal lines at 0 and 60. Ratings drive acceleration, speed, route cuts, throwing, hands, coverage, stamina, blocks and tackle strength. Height scales pass release, catch radius, tackle reach and leverage. Weight changes acceleration, cutting, blocking and post-contact velocity. Breaks depend on momentum, leverage, the angle of approach, player ratings and moves.
 - **camera.js** handles tracking and contact shots. **main.js** manages the game loop, controls, pose updates and interface. **match.test.js** exercises the simulation without a browser.
 
 On defense, **4** switches the defensive lineman between the line and a five-yard cushion before the snap. **B** calls a live blitz from either depth. An exposed CPU quarterback can throw early under pressure.
@@ -48,6 +48,6 @@ The generic head in **head.json** was cropped and rescaled from the [MakeHuman b
 
 Receivers keep working after their initial routes. They look for space between defenders, come back toward a scrambling passer and clear lanes for one another. The safety shades repeated targets. On a throw, defenders need time to read the ball and enough speed to close the distance. A receiver can shield the ball from a trailing defender.
 
-**motion.js** layers two-handed ball handling and coordinated tackle poses on the animated rig. Up to two approaching defenders can join the primary tackler. The group shares momentum based on each player's weight and velocity.
+**tackle.js** simulates hips, shoulders and feet under gravity, grip constraints, body contact and turf friction. Forward progress uses the furthest hip position until the hips or shoulders go down, capped at 0.8 seconds. **motion.js** uses inverse kinematics to align the animated limbs with those positions. Up to two approaching defenders can join the primary tackler. The group shares momentum based on each player's weight and velocity.
 
 In the open field, CPU runners compare paths against defenders' projected movement and the sideline. They can spend stamina to juke or lower a shoulder. A missed diving tackle leaves the defender recovering for 0.32 seconds. Switch to a teammate with E to keep pursuing.

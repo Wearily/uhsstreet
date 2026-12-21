@@ -1,3 +1,4 @@
+import { gameKey, roles } from "./controls.js";
 import { runs, lanes } from "./playbook.js";
 import { stars, overall } from "./ratings.js";
 import { trackPlay } from "./camera.js";
@@ -146,9 +147,8 @@ function teams() {
   for (let i = 0; i < 5; i++)
     for (let j of [i, i + 5, i + 10])
       list += button(
-        (j < 10
-          ? "<b>" + ["QB", "1", "2", "3", "OL"][i] + "</b> &nbsp; "
-          : "") + players[ids[j]].name,
+        (j < 10 ? "<b>" + roles[i] + "</b> &nbsp; " : "") +
+          players[ids[j]].name,
         "slot" + j,
         picked === j ? "chosen" : "",
       );
@@ -182,7 +182,7 @@ function help(paused = false) {
     (house
       ? "Four downs to score from your zero after a score. No safeties. R cycles Dive, Counter, Sweep and Pitch. One per drive. L picks Pitch. P cycles pass pages. The back can throw before crossing the line. Only a blitz frees the QB to run."
       : "Gain 10 yards in four downs. Safeties score 2.") +
-    "</p><p><b>1 / 2 / 3</b> &nbsp; Pick a play. 4 toggles a center route before the snap<br><b>Space</b> &nbsp; Snap or skip result<br><b>WASD / Arrows</b> &nbsp; Move &nbsp; <b>Shift</b> &nbsp; Sprint</p><p><b>Offense</b> &nbsp; Throw with 1 / 2 / 3 or 4 (released center) before crossing the blue line. Hold Shift for a lob. Tap Space as the ring turns gold to catch or swat. Space to juke or spring off a wall, Q to truck.</p><p><b>Defense</b> &nbsp; 4 sets line depth. B sends the lineman at any time. Crossing the line also starts a blitz. E switches defenders. Space dives.</p><p><b>F</b> &nbsp; Spend full heat for a speed and contact boost. &nbsp; <b>C</b> &nbsp; Auto or wide camera &nbsp; <b>Esc</b> &nbsp; Pause</p>" +
+    "</p><p><b>1 / 2 / 3</b> &nbsp; Pick a play. 4 toggles a center route before the snap<br><b>Space</b> &nbsp; Snap or skip result<br><b>WASD / Arrows</b> &nbsp; Move &nbsp; <b>Shift</b> &nbsp; Sprint</p><p><b>Offense</b> &nbsp; Throw to WR (1 or 2), RB (3) or released center (4) before crossing the blue line. Hold Shift for a lob. Tap Space as the ring turns gold to catch or swat. Space to juke or spring off a wall, Q to truck.</p><p><b>Defense</b> &nbsp; 4 sets line depth. B sends the lineman at any time. Crossing the line also starts a blitz. E switches defenders. Space dives.</p><p><b>F</b> &nbsp; Spend full heat for a speed and contact boost. &nbsp; <b>C</b> &nbsp; Auto or wide camera &nbsp; <b>Esc</b> &nbsp; Pause</p>" +
     button(paused ? "Resume" : "Back", "back", "primary") +
     (paused ? button("Quit match", "quit") : "") +
     "</div>";
@@ -232,11 +232,11 @@ ui.onclick = (e) => {
     chosen = (chosen + (id === "next" ? 1 : 14)) % 15;
     menu();
   }
-  if (id.startsWith("key")) game.action(id.slice(3));
+  if (id.startsWith("key")) game.action(id.slice(3), e.shiftKey);
   e.target.closest("button")?.blur();
 };
 onkeydown = (e) => {
-  let k = e.key.toLowerCase();
+  let k = gameKey(e);
   if (e.repeat) return;
   if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k))
     e.preventDefault();
@@ -266,7 +266,7 @@ onkeydown = (e) => {
   } else if (mode === "home" && k.startsWith("arrow"))
     $(k === "arrowleft" ? "[data-do=prev]" : "[data-do=next]").click();
 };
-onkeyup = (e) => keys.delete(e.key.toLowerCase());
+onkeyup = (e) => keys.delete(gameKey(e));
 onblur = () => {
   keys.clear();
   if (mode === "play") help(true);
@@ -359,7 +359,8 @@ function hud() {
             ? g.flight.timed
               ? "Timed"
               : "Early"
-            : (g.attack ? "E Switch · Space Swat" : "Space Catch") +
+            : (g.flight.lob ? "Lob · " : "") +
+              (g.attack ? "E Switch · Space Swat" : "Space Catch") +
               (g.flight.duration - g.flight.age <= CATCH_WINDOW
                 ? " · NOW"
                 : " · Wait for gold")
@@ -371,9 +372,9 @@ function hud() {
               : !g.passed && !g.crossed && !g.flight
                 ? g
                     .targets()
-                    .map((p) => p.slot)
+                    .map((p) => roles[p.slot] + " " + p.slot)
                     .join(" / ") +
-                  " Pass · Shift Lob &nbsp; " +
+                  " Pass · Shift + # Lob &nbsp; " +
                   (g.carrier !== g.off[0]
                     ? "Run or pass"
                     : house && !g.blitz
@@ -594,16 +595,10 @@ function draw(dt) {
             Math.cos(angle - m.root.rotation.y),
           ) *
           (1 - Math.exp(-dt * 18));
-      const join = g.tacklers.indexOf(p);
-      p.wrapping = join >= 0;
-      const sideAngle = join === 1 ? 1.18 : join === 2 ? -1.18 : 0;
-      p.hit =
-        g.phase === "dead" && g.tackler && (p === c || p.wrapping)
-          ? Math.max(
-              0,
-              (2.2 - g.timer - 0.065 * Math.max(join, 0)) / g.hitDuration,
-            )
-          : null;
+      if (p.fall) {
+        m.root.position.y = 0;
+        m.root.rotation.z = 0;
+      }
       p.intercept =
         g.phase === "dead" && g.note === "Picked off" && p === c
           ? 2.2 - g.timer + 0.001
@@ -637,29 +632,7 @@ function draw(dt) {
         angle = speed < 1 ? toBall : angle + 0.23 * p.reachTurn;
       }
       if (p.intercept) angle = Math.PI;
-      if (p.hit != null) {
-        const wrap = T.MathUtils.smoothstep(p.hit, 0, 0.34);
-        const aim = g.hitAngle + (p.wrapping ? sideAngle : Math.PI);
-        m.root.rotation.y +=
-          Math.atan2(
-            Math.sin(aim - m.root.rotation.y),
-            Math.cos(aim - m.root.rotation.y),
-          ) *
-          (1 - Math.exp(-dt * 22));
-        if (p.wrapping) {
-          const gap = 0.54 + 0.26 * T.MathUtils.smoothstep(p.hit, 0.4, 1);
-          m.root.position.x = T.MathUtils.lerp(
-            p.x,
-            c.x - gap * Math.sin(aim),
-            wrap,
-          );
-          m.root.position.z = T.MathUtils.lerp(
-            p.z,
-            c.z - gap * Math.cos(aim),
-            wrap,
-          );
-        }
-      } else if (p.throwing || p.pocket || p.receiving || p.intercept)
+      if (p.throwing || p.pocket || p.receiving || p.intercept)
         m.root.rotation.y +=
           Math.atan2(
             Math.sin(angle - m.root.rotation.y),
@@ -683,7 +656,11 @@ function draw(dt) {
           p.slot > 0 &&
           p.slot < (g.release ? 5 : 4)
         )
-          showLabel(p, p.slot + " • " + p.name, count++);
+          showLabel(
+            p,
+            "[" + p.slot + "] " + roles[p.slot] + " • " + p.name,
+            count++,
+          );
         else if (p === focus || (p === c && !f)) showLabel(p, p.name, count++);
       }
     }
