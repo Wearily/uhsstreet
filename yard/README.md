@@ -23,7 +23,7 @@ On the title screen, use Up and Down to choose a mode, Left and Right to preview
 | Q | Lower your shoulder |
 | E | Switch to a nearby defender |
 | F | Spend full heat for two seconds of overdrive |
-| C | Toggle the close camera for runs and tackles. Passes stay wide. |
+| C | Switch between Auto (default) and Wide. Auto follows throws into the catch, tightens on runs and arcs around tackles. |
 | Esc | Pause or resume |
 
 The gold ring marks your player. The yellow line marks the next first down in Classic only. Steer into the carrier to attempt a tackle. Completions, broken tackles and stops earn heat.

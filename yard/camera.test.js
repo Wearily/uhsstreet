@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PerspectiveCamera, Vector3 } from "three";
-import { Match } from "./match.js";
+import { Match, ballAt } from "./match.js";
 import { trackPlay } from "./camera.js";
 
 function shot(g, close, aspect = 16 / 9) {
@@ -53,4 +53,58 @@ test("a sideline tackle keeps the camera inside the field with a clear view", ()
     Math.abs(projected(g.carrier).x) < 0.3 &&
       Math.abs(projected(g.tackler).x) < 0.3,
   );
+});
+
+test("a lob stays on screen all the way through a dropped pass", () => {
+  const g = new Match(undefined, () => 0.99);
+  const cam = shot(g, true, 4 / 3);
+  g.action(" ");
+  g.off[1].hands = 0;
+  for (let i = 0; i < 160; i++) g.step(1 / 90);
+  g.action("1", true);
+  for (let i = 0; i < 240; i++) {
+    g.step(1 / 90);
+    const p = g.flight ? ballAt(g.flight) : g.loose;
+    assert.ok(p);
+    trackPlay(cam, g, p.x, p.z, true, 1 / 90);
+    const point = new Vector3(p.x, p.y, p.z).project(cam);
+    assert.ok(Math.abs(point.x) < 0.9 && Math.abs(point.y) < 0.9);
+  }
+  assert.equal(g.note, "Incomplete");
+});
+test("a switched defender and the runner both stay visible in pursuit", () => {
+  const g = new Match();
+  g.attack = 1;
+  g.setup();
+  g.phase = "live";
+  g.passed = true;
+  const cam = new PerspectiveCamera(44, 4 / 3, 0.05, 700);
+  g.carrier.x = 12;
+  g.carrier.z = 25;
+  g.user.x = -11;
+  g.user.z = 32;
+  for (let i = 0; i < 90; i++) {
+    trackPlay(cam, g, 12, 25, true, 1 / 90);
+    for (const p of [g.user, g.carrier]) {
+      const v = new Vector3(p.x, 1, p.z).project(cam);
+      assert.ok(Math.abs(v.x) < 0.95 && Math.abs(v.y) < 0.95);
+    }
+  }
+});
+test("contact transitions without teleporting and pausing holds the view", () => {
+  const g = new Match();
+  g.phase = "live";
+  g.crossed = true;
+  g.carrier.z = 15;
+  const cam = shot(g, true);
+  const eye = cam.position.clone();
+  g.tackler = g.def[3];
+  g.tackler.x = 0.5;
+  g.tackler.z = 15;
+  g.end("Tackled", 15);
+  trackPlay(cam, g, 0, 15, true, 1 / 60);
+  assert.ok(eye.distanceTo(cam.position) < 1.6);
+  const matrix = cam.matrixWorld.clone();
+  trackPlay(cam, g, 0, 15, true, 0);
+  assert.ok(matrix.equals(cam.matrixWorld));
 });

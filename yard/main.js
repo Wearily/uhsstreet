@@ -25,7 +25,7 @@ let mode = "home",
   picked = -1,
   house = true,
   menuIndex = 0,
-  close = false,
+  close = true,
   keys = new Set(),
   clock = 0,
   signature = "",
@@ -180,7 +180,7 @@ function help(paused = false) {
     (house
       ? "Four downs to score from your zero after a score. No safeties. R calls one QB run per drive. A blitz unlocks free scrambles."
       : "Gain 10 yards in four downs. Safeties score 2.") +
-    "</p><p><b>1 / 2 / 3</b> &nbsp; Pick a play. 4 toggles a center route before the snap<br><b>Space</b> &nbsp; Snap or skip result<br><b>WASD / Arrows</b> &nbsp; Move &nbsp; <b>Shift</b> &nbsp; Sprint</p><p><b>Offense</b> &nbsp; Throw with 1 / 2 / 3 or 4 (released center) before crossing the blue line. Hold Shift for a lob. Space to juke or spring off a wall, Q to truck.</p><p><b>Defense</b> &nbsp; 4 sets line depth. B sends the lineman at any time. Crossing the line also starts a blitz. E switches defenders. Space dives.</p><p><b>F</b> &nbsp; Spend full heat for a speed and contact boost. &nbsp; <b>C</b> &nbsp; Toggle close runs and tackles &nbsp; <b>Esc</b> &nbsp; Pause</p>" +
+    "</p><p><b>1 / 2 / 3</b> &nbsp; Pick a play. 4 toggles a center route before the snap<br><b>Space</b> &nbsp; Snap or skip result<br><b>WASD / Arrows</b> &nbsp; Move &nbsp; <b>Shift</b> &nbsp; Sprint</p><p><b>Offense</b> &nbsp; Throw with 1 / 2 / 3 or 4 (released center) before crossing the blue line. Hold Shift for a lob. Space to juke or spring off a wall, Q to truck.</p><p><b>Defense</b> &nbsp; 4 sets line depth. B sends the lineman at any time. Crossing the line also starts a blitz. E switches defenders. Space dives.</p><p><b>F</b> &nbsp; Spend full heat for a speed and contact boost. &nbsp; <b>C</b> &nbsp; Auto or wide camera &nbsp; <b>Esc</b> &nbsp; Pause</p>" +
     button(paused ? "Resume" : "Back", "back", "primary") +
     (paused ? button("Quit match", "quit") : "") +
     "</div>";
@@ -348,12 +348,12 @@ function hud() {
       `<section id="score"><div class="side crew ${g.attack ? "" : "possession"}">Crew <strong>${g.score[0]}</strong></div>
       <div class="down"><small>${g.attack ? "DEFENSE" : "OFFENSE"}  /  TO 21</small><div>${["", "1st", "2nd", "3rd", "4th"][g.down]} & ${house ? Math.ceil(LENGTH - g.spot) + " YD" : g.marker === LENGTH ? "Goal" : Math.ceil(g.marker - g.spot)}</div></div>
       <div class="side rivals ${g.attack ? "possession" : ""}"><strong>${g.score[1]}</strong> Rivals</div></section>
-      <div id="pause">${button(close ? "C · Close" : "C · Wide", "camera")}${button("II", "pause")}</div><div id="bottom">` +
+      <div id="pause">${button(close ? "C · Auto" : "C · Wide", "camera")}${button("II", "pause")}</div><div id="bottom">` +
       info +
       '</div><div id="meter">' +
       p.name +
       '<meter id="gas" max="1"></meter><b>Heat [F]</b><meter id="heat" max="100"></meter></div>' +
-      (g.note ? '<div id="banner">' + g.note + "</div>" : "");
+      (g.note ? '<div id="banner" class="callout">' + g.note + "</div>" : "");
   }
   if ($("#gas")) {
     $("#gas").value = p.energy;
@@ -480,7 +480,7 @@ function draw(dt) {
       u = g.user;
     camera.clearViewOffset();
 
-    const { x, y, z } = f ? ballAt(f) : c;
+    const { x, y, z } = f ? ballAt(f) : (g.loose ?? c);
     trackPlay(camera, g, x, z, close, dt);
     marker.visible =
       scrimmage.visible =
@@ -529,8 +529,8 @@ function draw(dt) {
       p.wrapping = p === g.tackler;
       p.celebrate =
         g.phase === "dead" && g.note.includes("Touchdown") && p === c;
-      m.pose(clock, p, p === c && !f, false, g.phase === "ready");
-      if (!f && p === c) follow(m);
+      m.pose(clock, p, p === c && !f && !g.loose, false, g.phase === "ready");
+      if (!f && !g.loose && p === c) follow(m);
       if (g.phase === "live" || g.phase === "ready") {
         if (
           !g.attack &&
@@ -556,6 +556,11 @@ function draw(dt) {
         "YXZ",
       );
       ball.scale.setScalar(1.42);
+    } else if (g.loose) {
+      scene.add(ball);
+      const age = 2.2 - g.timer;
+      ball.position.set(x, Math.max(0.11, y - 5.364 * age * age), z);
+      ball.scale.setScalar(1);
     } else ball.scale.setScalar(1);
     if (mode === "play") hud();
   }

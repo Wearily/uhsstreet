@@ -151,6 +151,7 @@ export class Match {
     this.user = this.attack ? this.def[this.call === 1 ? 0 : 3] : this.carrier;
     this.time = 0;
     this.phase = "ready";
+    this.loose = null;
     this.flight = null;
     this.passed = false;
     this.note = "";
@@ -585,6 +586,7 @@ export class Match {
             const pick = roll < 0.025 * d.hands;
             this.flight = null;
             if (pick) this.carrier = d;
+            else this.loose = ball;
             this.end(
               pick ? "Picked off" : "Batted down",
               pick ? clamp(ball.z, 1, LENGTH - 1) : this.spot,
@@ -616,6 +618,7 @@ export class Match {
           distance(r, landing) > 1.8 * reach(r) ||
           this.random() > 0.72 + r.hands * 0.054 - (contested ? 0.17 : 0)
         ) {
+          this.loose = ballAt(f);
           this.end("Incomplete");
           return;
         }

@@ -39,51 +39,123 @@ function contactAngle(g, x, z) {
   shots.set(g, { tackler: g.tackler, timer: g.timer, angle });
   return angle;
 }
-// Keep a wide view through the entire pass so all three targets stay readable.
-// In close mode the camera moves to the runner's shoulder on possession.
+// Smooth the focus independently of the camera boom. Keeping the boom on
+// the user's side preserves left/right controls during turnovers and passes.
+const rigs = new WeakMap();
+const damp = (a, b, rate, dt) =>
+  T.MathUtils.lerp(a, b, 1 - Math.exp(-rate * dt));
+const smooth = T.MathUtils.smoothstep;
 export function trackPlay(camera, g, x, z, close, dt) {
-  const c = g.carrier;
-  const side = g.off[0].team ? -1 : 1;
-  const wide = clamp(1.6 / camera.aspect, 1, 2);
-  const running = (g.passed && !g.flight) || g.crossed;
-  const chase = close && running && g.phase === "live";
-  const depth = (chase ? 6.6 : running ? 14 : 20) * wide;
-  const lead = side < 0 && !running ? 8 : 0;
-  const target = new T.Vector3(
-    chase ? clamp(x - 0.13 * c.vx, -EDGE + 1, EDGE - 1) : x * 0.66,
-    depth * (chase ? 0.36 : 0.41),
-    z + lead - side * depth,
-  );
-  const snap = g.phase === "ready" || camera.position.distanceTo(target) > 32;
-  const alpha = 1 - Math.exp(-dt * (chase ? 6 : 8));
-  if (snap) camera.position.copy(target);
-  else camera.position.lerp(target, alpha);
-  const look = new T.Vector3(
-    chase ? x + c.vx * 0.05 : x * 0.69,
-    chase ? 0.95 : 0.3,
-    z + lead + side * (chase ? 2.5 : 8),
-  );
-  const impact = g.phase === "dead" && g.tackler && close;
-  if (impact) {
-    const cx = (x + g.tackler.x) / 2,
-      cz = (z + g.tackler.z) / 2;
-    const angle = contactAngle(g, cx, cz),
-      distance = 5.15 + g.timer * 0.32;
-    camera.position.set(
-      cx + Math.cos(angle) * distance,
-      1.65,
-      cz + Math.sin(angle) * distance,
+  const c = g.carrier,
+    f = g.flight,
+    side = g.off[0].team ? -1 : 1;
+  let rig = rigs.get(camera);
+  const reset =
+    !rig || rig.game !== g || (g.phase === "ready" && rig.phase !== "ready");
+  if (!reset && dt === 0) return;
+  const defending = side === -1;
+  const run = !f && (g.passed || g.crossed || g.loose);
+  const impact = close && g.phase === "dead" && g.tackler;
+  const score = g.phase === "dead" && g.note.includes("Touchdown");
+  const chase = run && close && !g.loose;
+  const reach = clamp(1.6 / camera.aspect, 1, 2.8);
+  let fx = x,
+    fz = z,
+    fy = 0.86,
+    lead = 0,
+    offset = 0;
+  let depth = 20 * reach,
+    lift = 0.415;
+  if (f) {
+    const u = clamp(f.age / f.duration, 0, 1);
+    // Ease toward the catch window instead of pointing straight at the apex.
+    const ahead = 0.26 * Math.sin(Math.PI * u);
+    fx += (f.tx - x) * ahead;
+    fz += (f.tz - z) * ahead;
+    fy += 0.32 + 1.9 * f.duration ** 2 * u * (1 - u);
+    depth = (20 - 7 * smooth(u, 0.03, 1)) * reach;
+    lead = 3;
+  } else if (run) {
+    const speed = Math.hypot(c.vx, c.vz);
+    const turn = clamp(Math.abs(c.vx) / 8, 0, 1);
+    depth = (chase ? 8.2 + turn * 2.2 - 0.13 * speed : 15) * reach;
+    lift = chase ? 0.335 : 0.47;
+    fx += c.vx * 0.18;
+    fz += c.vz * 0.16;
+    offset = clamp(-0.24 * c.vx, -1.8, 1.8);
+    lead = chase ? 3.4 : 5;
+  } else {
+    // Keep the entire set of eligible receivers visible as the QB rolls out.
+    const group = [c, ...g.targets(), ...(defending ? [g.user] : [])];
+    const xs = group.map((p) => p.x);
+    fx = (Math.min(...xs) + Math.max(...xs)) * 0.36 + c.x * 0.22;
+    fz = defending ? Math.max(g.spot + 6, g.user.z - 2) : c.z;
+    depth = Math.max(
+      depth,
+      ...group.map(
+        (p) => Math.abs(p.x - fx) / (0.36 * camera.aspect) - side * (p.z - fz),
+      ),
     );
-    look.set(cx, 0.72, cz);
-  } else if (g.phase === "dead" && g.note.includes("Touchdown")) {
-    camera.position.set(
-      x + (x > 0 ? -3.6 : 3.6),
-      0.72,
-      z + 2.6 + (2.2 - g.timer) * 0.48,
-    );
-    look.set(x, 1.05, z);
+    lead = defending ? 3.5 : 7.5;
   }
-  camera.lookAt(look);
-  if (impact) camera.rotateZ(0.08 * Math.exp(-(2.2 - g.timer) * 2));
+  if (defending && (run || f) && g.phase === "live") {
+    // Include the selected defender, even after a switch across the field.
+    const u = g.user;
+    fx = T.MathUtils.lerp(fx, u.x, 0.43);
+    fz = T.MathUtils.lerp(fz, u.z, 0.43);
+    const span = Math.hypot(x - u.x, z - u.z);
+    depth = Math.max(depth, 6 + span * Math.max(0.78, 1.53 / camera.aspect));
+    lift = Math.min(0.59, lift + span * 0.018);
+    lead *= 0.35;
+  }
+  fx = clamp(fx, -EDGE + 0.6, EDGE - 0.6);
+  const eye = new T.Vector3(
+    clamp(fx + offset, -EDGE + 0.9, EDGE - 0.9),
+    depth * lift,
+    fz - side * depth,
+  );
+  const aim = new T.Vector3(fx, fy, fz + side * lead);
+  if (impact || score) {
+    const cx = impact ? (x + g.tackler.x) / 2 : x,
+      cz = impact ? (z + g.tackler.z) / 2 : z;
+    const theta = impact
+      ? contactAngle(g, cx, cz)
+      : Math.atan2(2.6, x > 0 ? -3.6 : 3.6);
+    const r = impact ? 5.15 + g.timer * 0.32 : 4.6;
+    eye.set(
+      cx + Math.cos(theta) * r,
+      impact ? 1.72 : 1.1,
+      cz + Math.sin(theta) * r,
+    );
+    aim.set(cx, impact ? 0.74 : 1.08, cz);
+    if (!reset) {
+      // Arc around the contact point. A straight line from behind to in
+      // front of a tackle can fly directly through both players.
+      const a = camera.position.x - cx,
+        b = camera.position.z - cz;
+      const start = Math.atan2(b, a),
+        delta = theta - start;
+      const angle =
+        start + clamp(damp(0, Math.atan2(Math.sin(delta), Math.cos(delta)), 6, dt),-4*dt,4*dt);
+      const radius = damp(Math.hypot(a, b), r, 7, dt);
+      eye.set(
+        cx + radius * Math.cos(angle),
+        damp(camera.position.y, eye.y, 7, dt),
+        cz + radius * Math.sin(angle),
+      );
+    }
+  }
+  if (reset) {
+    rig = { game: g, aim, phase: g.phase };
+    rigs.set(camera, rig);
+    camera.position.copy(eye);
+  } else {
+    if (impact || score) camera.position.copy(eye);
+    else
+      camera.position.lerp(eye, 1 - Math.exp(-dt * (f ? 10 : chase ? 6 : 7)));
+    rig.aim.lerp(aim, 1 - Math.exp(-dt * (f ? 14 : 10)));
+  }
+  rig.phase = g.phase;
+  camera.lookAt(rig.aim);
   camera.updateMatrixWorld();
 }
