@@ -60,6 +60,8 @@ export function trackPlay(camera, g, x, z, close, dt) {
   const pick = g.phase === "dead" && g.note === "Picked off";
   const impact = close && g.phase === "dead" && g.tackler;
   const score = g.phase === "dead" && g.note.includes("Touchdown");
+  const reception =
+    c.secure > 0 && g.phase === "live" ? smooth(c.secure, 0, 0.31) : 0;
   const chase = run && close && !g.loose;
   const reach = clamp(1.6 / camera.aspect, 1, 2.8);
   let fx = x,
@@ -87,6 +89,14 @@ export function trackPlay(camera, g, x, z, close, dt) {
     fz += c.vz * 0.16;
     offset = clamp(-0.24 * c.vx, -1.8, 1.8);
     lead = chase ? 3.4 : 5;
+    // Finish the pass camera before moving down behind the new runner.
+    if (reception) {
+      depth = T.MathUtils.lerp(depth, 13 * reach, reception);
+      lift = T.MathUtils.lerp(lift, 0.415, reception);
+      offset *= 1 - reception;
+      lead = T.MathUtils.lerp(lead, 3, reception);
+      fy += 0.32 * reception;
+    }
   } else {
     // Keep the entire set of eligible receivers visible as the QB rolls out.
     const group = [c, ...g.targets(), ...(defending ? [g.user] : [])];
@@ -118,6 +128,44 @@ export function trackPlay(camera, g, x, z, close, dt) {
     fz - side * depth,
   );
   const aim = new T.Vector3(fx, fy, fz + side * lead);
+  // A catch and immediate hit share one continuous shot. Start at the
+  // live lens position, follow the pile and ease forward without orbiting.
+  const contact = g.phase === "dead" && g.tackler && !reset;
+  if (contact) {
+    const cx = (x + g.tackler.x) * 0.5,
+      cz = (z + g.tackler.z) * 0.5;
+    if (!rig.contact) {
+      rig.contact = {
+        boom: camera.position.clone().sub(new T.Vector3(cx, 0, cz)),
+        focus: rig.aim.clone().sub(new T.Vector3(cx, 0, cz)),
+        elapsed: 0,
+      };
+    }
+    const cut = rig.contact;
+    cut.elapsed += dt;
+    const push = smooth(cut.elapsed, 0.045, 1.12);
+    const radius = Math.hypot(cut.boom.x, cut.boom.z) || 1;
+    const target = Math.min(radius, (close ? 6.4 : 13.2) * reach);
+    const zoom = T.MathUtils.lerp(1, target / radius, push);
+    eye.set(
+      cx + cut.boom.x * zoom,
+      T.MathUtils.lerp(cut.boom.y, close ? 2.8 : 5.7, push),
+      cz + cut.boom.z * zoom,
+    );
+    const settle = smooth(cut.elapsed, 0, 0.56);
+    aim.set(
+      cx + cut.focus.x * (1 - settle),
+      T.MathUtils.lerp(cut.focus.y, 0.68, settle),
+      cz + cut.focus.z * (1 - settle),
+    );
+    camera.position.lerp(eye, 1 - Math.exp(-dt * 10));
+    rig.aim.lerp(aim, 1 - Math.exp(-dt * 12));
+    camera.lookAt(rig.aim);
+    camera.updateMatrixWorld();
+    rig.phase = g.phase;
+    return;
+  }
+  if (rig) rig.contact = null;
   if (impact || score || pick) {
     const cx = impact ? (x + g.tackler.x) / 2 : x,
       cz = impact ? (z + g.tackler.z) / 2 : z;

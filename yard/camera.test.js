@@ -130,3 +130,45 @@ test("the camera follows the interceptor through the turnover", () => {
   assert.ok(cam.position.distanceTo(new Vector3(-15, 1, 30)) < 6);
   assert.ok(Math.abs(cam.position.x) < 17);
 });
+
+test("catch into contact keeps the same sightline without an instant zoom", () => {
+  for (const side of [0, 1])
+    for (const close of [false, true]) {
+      const g = new Match();
+      g.attack = side;
+      g.setup();
+      g.action(" ");
+      g.handoff = false;
+      const cam = shot(g, close);
+      g.action("1");
+      if (side) g.pass(1);
+      const f = g.flight;
+      for (let i = 1; i <= 40; i++) {
+        f.age = (f.duration * i) / 40;
+        const p = ballAt(f);
+        trackPlay(cam, g, p.x, p.z, close, f.duration / 40);
+      }
+      g.flight = null;
+      const r = (g.carrier = f.target);
+      r.x = f.tx;
+      r.z = f.tz;
+      r.secure = 0.31;
+      g.user = side ? g.def[1] : r;
+      trackPlay(cam, g, r.x, r.z, close, 1 / 60);
+      const d = (g.tackler = g.def[1]);
+      d.x = r.x + 0.55;
+      d.z = r.z + 0.2;
+      const pos = cam.position.clone(),
+        ahead = cam.getWorldDirection(new Vector3());
+      g.end("Tackled", r.z);
+      for (let i = 0; i < 75; i++) {
+        g.step(1 / 60);
+        trackPlay(cam, g, r.x, r.z, close, 1 / 60);
+        if (!i) assert.ok(cam.position.distanceTo(pos) < 0.05);
+        const next = cam.getWorldDirection(new Vector3());
+        assert.ok(next.angleTo(ahead) < 0.035);
+        ahead.copy(next);
+        assert.ok((cam.position.z - r.z) * (side ? 1 : -1) > 0);
+      }
+    }
+});
