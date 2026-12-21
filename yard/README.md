@@ -8,13 +8,13 @@ The new field is a stylized interpretation of the west side field in San Francis
 
 Serve this folder with `python3 -m http.server 8090 --bind 127.0.0.1` and open [the game](http://127.0.0.1:8090/) in a desktop WebGL 2 browser. The bundled index.html contains the game, roster, fonts and graphics. It needs no external downloads. The repository's original front page and other games remain separate.
 
-On the title screen, use Up and Down to choose a mode, Left and Right to preview players, and Enter to select. Choose **Lineups** to inspect a player. Select a second slot to swap, including across teams or with the bench. Each team fields a QB, two WRs (keys 1 and 2), an RB (3) and a center (4). The RB runs routes on pass plays and takes designed runs. Positions from the sheet are advisory. Changes last until you reload.
+On the title screen, use Up and Down to choose a mode, Left and Right to preview players, and Enter to select. Choose **Lineups** to inspect a player. Use Jersey or Face to inspect both sides. Select a second slot to swap, including across teams or with the bench. Each team fields a QB, two WRs (keys 1 and 2), an RB (3) and a center (4). The RB runs routes on pass plays and takes designed runs. Positions from the sheet are advisory. Changes last until you reload.
 
 | Key | Action |
 | --- | --- |
 | 1 / 2 / 3 | Choose a play before the snap, then pass to that receiver before crossing the blue line |
 | 4 | Toggle center block or route before the snap. Throw to the released center during play |
-| Shift + receiver | Lob over underneath coverage. A normal press throws a faster pass |
+| Shift + receiver or tap V then receiver | Lob over underneath coverage. A normal press throws a faster pass |
 | Space during a pass | Tap once as the ring turns gold for extra catch reach or a defensive swat. Early taps leave the automatic catch active. |
 | P | Cycle three passing pages. Use 1, 2 or 3 to select a concept |
 | R | Cycle Dive, Counter, Sweep and Pitch for the RB. L selects Pitch directly. Snapping spends the one designed run per drive. The back follows the lane to the line until you steer. Throw with 1 or 2 before crossing the line, or run |
@@ -38,13 +38,13 @@ Use Node 22.12+ and npm. Run `npm ci`, `npm test`, and `npm run build` from this
 
 - **players.json** holds all 15 rows from the ratings sheet. The order determines jersey numbers. Keep this file and the bundle private unless you intend to publish the roster and measurements.
 - **west.js** uses [licensed texture scans](textures/README.md) for the turf, banners and sky, and places the playable turf on a westward extension of the shared Paul Goode scene. The main pitch remains alongside it.
-- **art.js** and **jersey.js** dress the animated athlete from the repository’s [CC0 Quaternius asset](../street3d/assets/CREDITS.txt). Height scales the rig. Weight relative to height changes width and depth. Faces, skin tones, hair and accessories are generic placeholders assigned by roster index. The DEF-head bone is the attachment point for custom portraits or meshes.
+- **art.js** and **jersey.js** dress the animated athlete from the repository’s [CC0 Quaternius asset](../street3d/assets/CREDITS.txt). Height scales the rig. Weight relative to height changes width and depth. **portraits.js** maps each roster name to a generated portrait, landmarks, sculpt proportions, complexion and haircut. **face.js** projects the three texture sheets onto the head mesh before animation. **hair.js** shapes the hair around the scalp. The sheets are AI-generated interpretations based on supplied references.
 - **match.js** advances gameplay at 90 steps per second. The field uses yards, with goal lines at 0 and 60. Ratings drive acceleration, speed, route cuts, throwing, hands, coverage, stamina, blocks and tackle strength. Height scales pass release, catch radius, tackle reach and leverage. Weight changes acceleration, cutting, blocking and post-contact velocity. Breaks depend on momentum, leverage, the angle of approach, player ratings and moves.
 - **camera.js** handles tracking and contact shots. **main.js** manages the game loop, controls, pose updates and interface. **match.test.js** exercises the simulation without a browser.
 
 On defense, **4** switches the defensive lineman between the line and a five-yard cushion before the snap. **B** calls a live blitz from either depth. An exposed CPU quarterback can throw early under pressure.
 
-The generic head in **head.json** was cropped and rescaled from the [MakeHuman base](https://github.com/makehumancommunity/makehuman/tree/master/makehuman/data/3dobjs) with an equal blend of the three young male [macrodetails targets](https://github.com/makehumancommunity/makehuman/tree/master/makehuman/data/targets/macrodetails). The source assets were released under CC0 by the MakeHuman contributors including Data Collection AB, Joel Palmius, Jonas Hauquier and Manuel Bastioni. All players share the same placeholder geometry.
+The generic head in **head.json** was cropped and rescaled from the [MakeHuman base](https://github.com/makehumancommunity/makehuman/tree/master/makehuman/data/3dobjs) with an equal blend of the three young male [macrodetails targets](https://github.com/makehumancommunity/makehuman/tree/master/makehuman/data/targets/macrodetails). The source assets were released under CC0 by the MakeHuman contributors including Data Collection AB, Joel Palmius, Jonas Hauquier and Manuel Bastioni. This base is deformed per player.
 
 Receivers keep working after their initial routes. They look for space between defenders, come back toward a scrambling passer and clear lanes for one another. The safety shades repeated targets. On a throw, defenders need time to read the ball and enough speed to close the distance. A receiver can shield the ball from a trailing defender.
 

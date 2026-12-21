@@ -54,7 +54,7 @@ export function jersey(player, team) {
         c.strokeText(s, i, y, 218);
         c.fillText(s, i, y, 218);
       };
-      print(i === 256 ? "U H S" : player.name.toUpperCase(), 141, 38);
+      if (i === 256) print("U H S", 141, 38);
       print(String(player.number), 360, 245);
     }
     c.fillStyle = "#11141e";
@@ -64,6 +64,20 @@ export function jersey(player, team) {
     c.fillRect(0, 13, 1024, 4);
     c.fillRect(0, 480, 1024, 7);
     panels(c, player, team);
+    // Upper back, centered between the collar and the numeral.
+    c.save();
+    const dark = team.color === 0x211f26;
+    c.font = "57px Anton";
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.lineJoin = "round";
+    const name = player.name.toUpperCase();
+    c.strokeStyle = dark ? "#100f16" : "#fff5df";
+    c.lineWidth = 6;
+    c.strokeText(name, 768, 99, 236);
+    c.fillStyle = dark ? "#fff5df" : "#291f25";
+    c.fillText(name, 768, 99, 236);
+    c.restore();
     const map = new T.CanvasTexture(cv);
     map.colorSpace = T.SRGBColorSpace;
     map.anisotropy = 8;

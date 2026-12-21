@@ -370,12 +370,15 @@ export class Match {
       this.flight
     )
       return;
-    const speed = (19 + p.arm * 2.75) * (lob ? 0.72 : 1);
-    let duration = 0.12 + distance(p, t) / speed,
+    const speed = 19 + p.arm * 2.75;
+    // A short lob still needs enough air time to get over a defender.
+    const travel = (range) =>
+      0.12 + (lob ? Math.hypot(0.82, range / (speed * 0.76)) : range / speed);
+    let duration = travel(distance(p, t)),
       aim;
     for (let j = 0; j < 3; j++) {
       aim = this.lead(t, duration);
-      duration = 0.12 + distance(p, aim) / speed;
+      duration = travel(distance(p, aim));
     }
     // Full accuracy removes random scatter. A bonus star adds better receiver lead.
     const spread =

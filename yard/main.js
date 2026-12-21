@@ -1,4 +1,4 @@
-import { gameKey, roles } from "./controls.js";
+import { gameKey, wantsLob, roles } from "./controls.js";
 import { runs, lanes } from "./playbook.js";
 import { stars, overall } from "./ratings.js";
 import { trackPlay } from "./camera.js";
@@ -131,11 +131,13 @@ const attrs = [
   "Awareness",
   "Hustle",
 ];
+let backView = false;
 function teams() {
   mode = "teams";
   let p = players[chosen];
   let list =
     '<div class="panel"><div class="row"><h2>Lineups</h2>' +
+    button(backView ? "Face" : "Jersey", "turn") +
     button("Done ✓", "back", "chosen") +
     "</div><p>" +
     (picked < 0
@@ -182,12 +184,14 @@ function help(paused = false) {
     (house
       ? "Four downs to score from your zero after a score. No safeties. R cycles Dive, Counter, Sweep and Pitch. One per drive. L picks Pitch. P cycles pass pages. The back can throw before crossing the line. Only a blitz frees the QB to run."
       : "Gain 10 yards in four downs. Safeties score 2.") +
-    "</p><p><b>1 / 2 / 3</b> &nbsp; Pick a play. 4 toggles a center route before the snap<br><b>Space</b> &nbsp; Snap or skip result<br><b>WASD / Arrows</b> &nbsp; Move &nbsp; <b>Shift</b> &nbsp; Sprint</p><p><b>Offense</b> &nbsp; Throw to WR (1 or 2), RB (3) or released center (4) before crossing the blue line. Hold Shift for a lob. Tap Space as the ring turns gold to catch or swat. Space to juke or spring off a wall, Q to truck.</p><p><b>Defense</b> &nbsp; 4 sets line depth. B sends the lineman at any time. Crossing the line also starts a blitz. E switches defenders. Space dives.</p><p><b>F</b> &nbsp; Spend full heat for a speed and contact boost. &nbsp; <b>C</b> &nbsp; Auto or wide camera &nbsp; <b>Esc</b> &nbsp; Pause</p>" +
+    "</p><p><b>1 / 2 / 3</b> &nbsp; Pick a play. 4 toggles a center route before the snap<br><b>Space</b> &nbsp; Snap or skip result<br><b>WASD / Arrows</b> &nbsp; Move &nbsp; <b>Shift</b> &nbsp; Sprint</p><p><b>Offense</b> &nbsp; Throw to WR (1 or 2), RB (3) or released center (4) before crossing the blue line. Hold Shift while pressing a receiver number to lob, or tap V then the number. Tap Space as the ring turns gold to catch or swat. Space to juke or spring off a wall, Q to truck.</p><p><b>Defense</b> &nbsp; 4 sets line depth. B sends the lineman at any time. Crossing the line also starts a blitz. E switches defenders. Space dives.</p><p><b>F</b> &nbsp; Spend full heat for a speed and contact boost. &nbsp; <b>C</b> &nbsp; Auto or wide camera &nbsp; <b>Esc</b> &nbsp; Pause</p>" +
     button(paused ? "Resume" : "Back", "back", "primary") +
     (paused ? button("Quit match", "quit") : "") +
     "</div>";
 }
+let lobArmed = false;
 function start() {
+  lobArmed = false;
   game = new Match(ids, Math.random, house);
   mode = "play";
   signature = "";
@@ -216,6 +220,10 @@ ui.onclick = (e) => {
       mode = "play";
       signature = "";
     } else menu();
+  }
+  if (id === "turn") {
+    backView = !backView;
+    teams();
   }
   if (id.startsWith("slot")) {
     let j = +id.slice(4);
@@ -255,7 +263,23 @@ onkeydown = (e) => {
       close = !close;
       signature = "";
     }
-    game.action(k, e.shiftKey);
+    const throwing =
+      game.phase === "live" &&
+      !game.attack &&
+      !game.flight &&
+      !game.exchange &&
+      !game.crossed &&
+      !game.passed;
+    if (throwing && k === "v") lobArmed = !lobArmed;
+    if (throwing && /^[1-4]$/.test(k)) {
+      e.preventDefault();
+      game.action(k, wantsLob(e, keys.has("shift"), lobArmed));
+      if (game.flight) {
+        lobArmed = false;
+        if (game.flight.lob) beep(560, 0.09);
+      } else if (k === "4" && !game.release) game.message("Center blocking");
+      else game.message("Pass unavailable");
+    } else game.action(k, e.shiftKey);
     if (k === " ") beep(180);
   } else if (mode === "home" && (k === "enter" || k === " ")) {
     e.preventDefault();
@@ -275,7 +299,10 @@ function hud() {
   let g = game,
     p = g.user,
     ready = g.phase === "ready";
+  if (ready || g.phase === "dead") lobArmed = false;
+  const lobReady = lobArmed || keys.has("shift");
   let key = [
+    lobReady,
     g.phase,
     g.note,
     g.call,
@@ -374,7 +401,9 @@ function hud() {
                     .targets()
                     .map((p) => roles[p.slot] + " " + p.slot)
                     .join(" / ") +
-                  " Pass · Shift + # Lob &nbsp; " +
+                  (lobReady
+                    ? " · LOB READY &nbsp; "
+                    : " · Shift or V Lob &nbsp; ") +
                   (g.carrier !== g.off[0]
                     ? "Run or pass"
                     : house && !g.blitz
@@ -407,6 +436,9 @@ document.documentElement.style.setProperty(
   "url(" + wall.src + ")",
 );
 const site = west(scene);
+const fill = new T.DirectionalLight(0xfff4ea, 1.02);
+fill.position.set(2, 2, 5);
+scene.add(fill);
 let ball = pigskin(scene);
 const cache = new Map();
 function model(id, away) {
@@ -493,8 +525,8 @@ function showLabel(p, content, index) {
   tag.textContent = content;
   if (content.includes(" • ")) {
     const icon = document.createElement("i");
-    icon.textContent = content[0];
-    tag.replaceChildren(icon, content.split(" • ")[1]);
+    icon.textContent = p.slot;
+    tag.replaceChildren(icon, roles[p.slot] + " • " + p.name);
   }
   point
     .set(p.x, p.height / 36 + p.elevation + (p.receiving ? 0.53 : 0.25), p.z)
@@ -507,13 +539,19 @@ function draw(dt) {
   preview(game);
   let playing = mode === "play" || mode === "pause";
   scrimmage.visible = marker.visible = ring.visible = playing;
+  fill.visible = mode === "teams";
   if (!playing) {
     let m = model(chosen, ids.indexOf(chosen) >= 5 && ids.indexOf(chosen) < 10);
     let offset = mode === "teams" ? 0.55 : 0.44;
     m.root.visible = true;
     m.root.rotation.z = 0;
     m.root.position.set(0, 0, 32);
-    m.root.rotation.y = mode === "teams" ? -0.44 : -0.63;
+    m.root.rotation.y =
+      mode === "teams"
+        ? backView
+          ? Math.PI
+          : 0.06 + 0.24 * Math.sin(clock * 0.7)
+        : -0.63;
     m.pose(clock, { vx: 0, vz: mode === "teams" ? 0 : 7 }, true, true);
     follow(m);
     camera.position.set(
@@ -522,6 +560,20 @@ function draw(dt) {
       32 + Math.max(mode === "teams" ? 3.06 : 2.62, 2.04 / camera.aspect),
     );
     camera.lookAt(0, mode === "teams" ? 1.02 : 0.96, 32);
+    if (mode === "teams") {
+      const focus = m.head.getWorldPosition(new T.Vector3());
+      focus.y += backView ? -0.33 : 0.025;
+      camera.position
+        .copy(focus)
+        .add(
+          new T.Vector3(
+            0,
+            0.025,
+            Math.max(backView ? 1.44 : 1.04, 1.3 / camera.aspect),
+          ),
+        );
+      camera.lookAt(focus);
+    }
     camera.setViewOffset(
       innerWidth,
       innerHeight,

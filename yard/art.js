@@ -86,7 +86,8 @@ import { dressAthlete } from "../street3d/gear.js";
 import rig from "../street3d/assets/athlete.glb";
 import { denim, meshShorts } from "./tailoring.js";
 import { pants } from "./pants.js";
-import { sculpt } from "./face.js";
+import { portraits } from "./portraits.js";
+import { sculpt, portrait } from "./face.js";
 const asset = await new GLTFLoader().parseAsync(rig.buffer, "");
 const clips = new Map(asset.animations.map((c) => [c.name, c]));
 
@@ -113,15 +114,16 @@ export function athlete(scene, a, id, away) {
         ? 0x932139
         : 0x302f3a,
   };
-  const skin = [0xb66036, 0x89432d, 0xc77b4e, 0x83432d][id % 4];
-  const headCuts = [];
+  const profile = portraits[a.name],
+    { skin, hair } = profile;
+  const meshCuts = [];
   let skeleton;
   model.traverse((m) => {
     if (!m.isSkinnedMesh) return;
     skeleton = m.skeleton;
     const geo = (m.geometry = m.geometry.clone());
     const { skinWeight: w, skinIndex: idx } = geo.attributes;
-    const skull = new Set();
+    const replaced = new Set();
     const colors = new Float32Array(w.count * 3);
     const color = new T.Color();
     for (let i = 0; i < w.count; i++) {
@@ -129,7 +131,7 @@ export function athlete(scene, a, id, away) {
       for (let k = 1; k < 4; k++)
         if (w.getComponent(i, k) > w.getComponent(i, j)) j = k;
       const bone = skeleton.bones[idx.getComponent(i, j)].name;
-      if (bone === "DEF-head" && !/Joint/i.test(m.material.name)) skull.add(i);
+      if (/^DEF-(head|neck|spine.*)$/.test(bone)) replaced.add(i);
       let tint = /head|neck|hand|thumb|f_|forearm/.test(bone)
         ? skin
         : /hips|thigh/.test(bone)
@@ -144,15 +146,15 @@ export function athlete(scene, a, id, away) {
         .multiplyScalar(/Joint/i.test(m.material.name) ? 0.69 : 1)
         .toArray(colors, i * 3);
     }
-    if (skull.size)
-      headCuts.push(() => {
+    if (replaced.size)
+      meshCuts.push(() => {
         const triangles = [],
           old = geo.index.array;
         for (let i = 0; i < old.length; i += 3) {
           if (
-            !skull.has(old[i]) &&
-            !skull.has(old[i + 1]) &&
-            !skull.has(old[i + 2])
+            !replaced.has(old[i]) &&
+            !replaced.has(old[i + 1]) &&
+            !replaced.has(old[i + 2])
           )
             triangles.push(old[i], old[i + 1], old[i + 2]);
         }
@@ -172,23 +174,20 @@ export function athlete(scene, a, id, away) {
     number: id + 1,
     fit: T.MathUtils.clamp((a.weight - 140) / 40, -0.25, 0.9),
     skin,
-    hair: 0x1c121c,
-    style:
-      id === 0
-        ? {
-            head: "bandana",
-            hair: "fade",
-            face: "none",
-            chain: "gold",
-            gloves: true,
-            sleeve: "left",
-            shoes: "white",
-          }
-        : undefined,
+    hair,
+    style: {
+      head: "none",
+      hair: "bald",
+      face: "none",
+      ...(id === 0
+        ? { chain: "gold", gloves: true, sleeve: "left", shoes: "white" }
+        : {}),
+    },
   };
   dressAthlete(T, {
     numbers: false,
-    sculpt,
+    sculpt: sculpt(profile),
+    portrait: portrait(profile),
     pants: pants(long ? denim : meshShorts, long, new T.Color(team.pants)),
     longPants: long,
     streetKit: jersey(player, team),
@@ -199,8 +198,8 @@ export function athlete(scene, a, id, away) {
     seed: 41 + id * 31,
     font: "Anton",
   });
-  // Fit headwear against the bind mesh before swapping in the sculpt.
-  for (const cut of headCuts) cut();
+  // Fit the clothing before dropping the original torso and head.
+  for (const cut of meshCuts) cut();
 
   const hand = skeleton.bones.find((b) => b.name === "DEF-handR");
   const mixer = new T.AnimationMixer(model);
@@ -226,6 +225,7 @@ export function athlete(scene, a, id, away) {
   return {
     root: outer,
     chest: grip,
+    head: skeleton.bones.find((b) => b.name === "DEF-head"),
     pose(t, p, holding, hero = false, ready = false) {
       const speed = Math.hypot(p.vx, p.vz);
       layer.reset();

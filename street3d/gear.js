@@ -673,6 +673,7 @@ export function dressAthlete(THREE, ctx) {
   const gearMesh = attachSkinned(geo, [sh.matte, sh.gloss]);
   const out = [gearMesh];
   if (ctx.pants) out.push(ctx.pants({attachSkinned,xf,bones:M.bone}));
+  if (ctx.portrait) out.push(ctx.portrait({attachSkinned,xf,bones:M.bone}));
   if (ctx.streetKit) out.push(ctx.streetKit({attachSkinned,xf,bones:M.bone}));
 
   // ---- name + number decals (one canvas, one skinned mesh that bends with the torso) -------------
