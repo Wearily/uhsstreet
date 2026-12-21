@@ -343,6 +343,46 @@
       .grid button:is(.chosen, :hover) b {
         color: #af3c14;
       }
+      .stars {
+        white-space: nowrap;
+        color: #ffc43b;
+        font:
+          1em Arial,
+          sans-serif;
+        letter-spacing: 0.025em;
+        text-shadow: 1px 1px 2px #100a06;
+      }
+      .stars span {
+        color: #c2bcb2;
+      }
+      .stars em {
+        display: inline-block;
+        width: 1em;
+        margin-left: 0.22em;
+        font-style: normal;
+      }
+      .stars em,
+      .bonus {
+        color: #5aebff;
+      }
+      .rating span:not(.bonus) {
+        color: #ffc43b;
+      }
+      .legend {
+        margin: 0.54em 0 0.2em;
+        font-size: 0.84em;
+        letter-spacing: 0.04em;
+      }
+      @media (max-aspect-ratio: 5/4) {
+        .stats {
+          font-size: 0.85em;
+        }
+      }
+      @media (max-width: 590px) {
+        .panel .stats {
+          grid-template-columns: 1fr;
+        }
+      }
       .stats {
         display: grid;
         grid-template-columns: 1fr 1fr;

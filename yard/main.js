@@ -1,3 +1,4 @@
+import { stars, overall } from "./ratings.js";
 import { trackPlay } from "./camera.js";
 import { wall } from "./surfaces.js";
 import { wordmark, diagram } from "./lettering.js";
@@ -153,21 +154,19 @@ function teams() {
     "</div><h3>" +
     p.name +
     " &nbsp; <b>" +
-    p.overall.toFixed(1) +
+    overall(p.overall) +
     " OVR</b> &nbsp; " +
     size(p) +
     "</h3><p>" +
     p.positions +
     " &nbsp; • &nbsp; OFF " +
-    p.offense +
+    overall(p.offense) +
     " / DEF " +
-    p.defense +
-    '</p><br><div class="stats">' +
+    overall(p.defense) +
+    '</p><p class="legend">Five-star scale &nbsp; <span class="bonus">★</span> Sixth star = bonus</p><div class="stats">' +
     Object.values(p)
       .slice(7)
-      .map(
-        (v, i) => '<div class="row">' + attrs[i] + "<b>" + v + " / 6</b></div>",
-      )
+      .map((v, i) => '<div class="row">' + attrs[i] + stars(v) + "</div>")
       .join("") +
     "</div></div>";
 }

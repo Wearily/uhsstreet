@@ -137,3 +137,27 @@ test("a moving heavier ball carrier carries more momentum through a tackle", () 
   };
   assert.ok(slide(175) > slide(130));
 });
+
+import { stars, overall } from "./ratings.js";
+test("five standard stars, plus a separate sixth star and unrounded bonuses", () => {
+  for (let n = 0; n <= 6; n++) {
+    const row = stars(n);
+    assert.equal(row.split("★").length - 1, n);
+    assert.equal(row.split("☆").length - 1, Math.max(0, 5 - n));
+    assert.equal(row.includes("<em>★</em>"), n === 6);
+  }
+  assert.match(overall(5.1), /5.1<span class="bonus">/);
+});
+test("five-star accuracy removes scatter and six adds lead for a moving target", () => {
+  function pass(accuracy, random) {
+    const g = new Match(lineup, () => random);
+    g.carrier.accuracy = accuracy;
+    g.off[1].vz = 5;
+    g.action(" ");
+    g.action("1");
+    return g.flight.tz;
+  }
+  assert.equal(pass(5, 0), pass(5, 1));
+  assert.ok(pass(6, 0) > pass(5, 0));
+  assert.ok(pass(4, 0) < pass(4, 1));
+});

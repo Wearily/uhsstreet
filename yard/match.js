@@ -1,3 +1,4 @@
+import { BASE_STARS } from "./ratings.js";
 import players from "./players.json" with { type: "json" };
 export { players };
 export const LENGTH = 60,
@@ -158,7 +159,9 @@ export class Match {
       t = this.off[i];
     if (this.passed || this.crossed || p.z > this.spot || this.flight) return;
     let duration = 0.16 + distance(p, t) / (18 + p.arm * 2.5);
-    let spread = (6 - p.accuracy) * 0.38;
+    // Full accuracy removes random scatter. A bonus star adds better receiver lead.
+    const spread = Math.max(0, BASE_STARS - p.accuracy) * 0.38;
+    const bonus = p.accuracy > BASE_STARS;
     this.flight = {
       target: t,
       release: (p.height / 36) * 0.87,
@@ -166,12 +169,16 @@ export class Match {
       x: p.x,
       z: p.z,
       tx: clamp(
-        t.x + t.vx * duration * 0.72 + spread * (this.random() * 2 - 1),
+        t.x +
+          t.vx * duration * (bonus ? 0.94 : 0.72) +
+          spread * (this.random() * 2 - 1),
         -EDGE,
         EDGE,
       ),
       tz: clamp(
-        t.z + t.vz * duration * 0.85 + spread * (this.random() * 2 - 1),
+        t.z +
+          t.vz * duration * (bonus ? 0.98 : 0.85) +
+          spread * (this.random() * 2 - 1),
         -4,
         LENGTH + END - 1,
       ),
@@ -237,7 +244,7 @@ export class Match {
       this.attack &&
       !this.crossed &&
       !this.passed &&
-      this.time > 1.55 + (6 - c.awareness) * 0.12
+      this.time > 1.55 + (BASE_STARS - c.awareness) * 0.12
     ) {
       let open = this.off
         .slice(1, 4)

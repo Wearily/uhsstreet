@@ -24,6 +24,8 @@ On the title screen, use Up and Down to choose a mode, Left and Right to preview
 
 The lime ring marks your player. The yellow line marks the next first down. Steer into the carrier to attempt a tackle. Completions, broken tackles and stops earn heat.
 
+Skills use five gold stars. A cyan sixth star is a bonus above the normal maximum. Overall, offense and defense keep the original decimal ratings, including values above five.
+
 ## Development
 
 Use Node 22.12+ and npm. Run `npm ci`, `npm test`, and `npm run build` from this folder. The build regenerates index.html from template.html and the modules. Run `npm start` to rebuild and serve.
