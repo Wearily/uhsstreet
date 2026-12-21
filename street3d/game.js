@@ -678,7 +678,7 @@ function updateLive(dt) {
         SFX.tackle(); G.shake = 0.35; G.slow = Math.hypot(h.vx, h.vy) > 6 ? 0.7 : 0.35; G.hitAt = { x: h.x, y: h.y };
         return endPlay({ kind: 'tackle', team: h.team, x: h.x, who: h, by: o, sack: mode() === 'pocket' || (h.role === 'QB' && h.x < G.los) });
       }
-      o.stun = 0.9; o.downed = true; o.tackleCD = 1.4; o.dive = 0;
+      o.stun = 0.9; o.downed = o.dive > 0; o.tackleCD = 1.4; o.dive = 0;
       addHype(h.team, 12); thud(0.2);
       popup(h.x, h.y, 'BROKE IT!', '#ffd23f'); fxEvent('tackle', o.x, o.y, { power: 0.5 });
     }
@@ -1418,6 +1418,7 @@ function poseModel(p, m, dt) {
   if (pre) playClip(m, LINE_ROLES[p.role] || p.role === 'LB' ? 'Crouch_Idle_Loop' : p.role === 'QB' ? 'Idle_Loop' : 'Crouch_Idle_Loop', { speed: 1 });
   else if (p.dive > 0) { playClip(m, 'Jump_Start', { once: true, fade: 0.08, speed: 1.6 }); pitch = 1.25; lift = 0.25; }
   else if (p.downed) { playClip(m, 'Death01', { once: true, fade: 0.1, speed: 1.5 }); }
+  else if (p.stun > 0 && G.screen === 'live') playClip(m, 'Hit_Chest', { once: true, fade: 0.08, speed: 1.2 });
   else if (celebrating) playClip(m, G.celeb === p ? 'Dance_Loop' : 'Jump_Loop', { speed: G.celeb === p ? 1.2 : 1 });
   else if (throwing) playClip(m, 'Punch_Cross', { once: true, fade: 0.06, speed: 1.5 });
   else if (p.stiff > 0) { playClip(m, 'Punch_Jab', { once: true, fade: 0.05, speed: 1.6 }); pitch = 0.1; }
