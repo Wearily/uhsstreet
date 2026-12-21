@@ -1,3 +1,4 @@
+import { chooseConcept, readField, situation } from "./quarterback.js";
 import { tackle } from "./tackle.js";
 import { readLane, evade } from "./running.js";
 import { assignment, readBall, contest } from "./coverage.js";
@@ -218,12 +219,14 @@ export class Match {
       }
       if (k === " ") {
         this.phase = "live";
-        this.cpuCall = Math.min(
-          calls.length - 1,
-          Math.floor(this.random() * calls.length),
-        );
+        const rollCall = this.random();
         if (this.attack) {
-          this.handoff = this.house && !this.runUsed && this.random() < 0.2;
+          const { left, mustConvert, stretch } = situation(this);
+          this.cpuCall = chooseConcept(this, rollCall);
+          this.nextScan = 0;
+          this.overRoute = (rollCall * 8) % 2 < 1 ? 1 : 2;
+          const runRate = left <= 5 ? 0.38 : mustConvert || stretch ? 0 : 0.2;
+          this.handoff = this.house && !this.runUsed && this.random() < runRate;
           this.release = !this.handoff && this.random() < 0.29;
           if (this.handoff)
             this.runType = Math.min(2, Math.floor(this.random() * 3));
@@ -327,10 +330,27 @@ export class Match {
       .filter((p) => p !== this.carrier);
   }
   path(p) {
-    return pattern(
+    const route = pattern(
       this.attack ? this.cpuCall : this.page * 3 + this.call,
       p.slot,
     ).map(([x, z]) => [x, Math.min(LENGTH + 2, z + this.spot)]);
+    if (this.attack && this.down === 4 && p.slot <= 3) {
+      const end = route.at(-1);
+      // Extend vertical stems through the line to gain, keeping the
+      // underneath outlet available on every concept.
+      if (
+        this.marker - this.spot >= 12 &&
+        p.slot === this.overRoute &&
+        this.cpuCall !== 1
+      ) {
+        // Cross underneath the vertical threat instead of sending two
+        // wideouts to the same depth against a single deep safety.
+        end[0] = p.slot === 1 ? 5 : -5;
+        end[1] = this.spot + (this.marker - this.spot) * 0.7;
+      } else if (end[1] - this.spot >= 9)
+        end[1] = Math.max(end[1], this.marker + 1);
+    }
+    return route;
   }
   route(p, time) {
     if (p.slot === 0) return [7, this.spot + 7];
@@ -358,6 +378,20 @@ export class Match {
     }
     return r;
   }
+  trajectory(t, lob) {
+    const p = this.carrier;
+    const speed = 19 + p.arm * 2.75;
+    // A short lob still needs enough air time to get over a defender.
+    const travel = (range) =>
+      0.12 + (lob ? Math.hypot(0.82, range / (speed * 0.76)) : range / speed);
+    let duration = travel(distance(p, t)),
+      aim;
+    for (let j = 0; j < 3; j++) {
+      aim = this.lead(t, duration);
+      duration = travel(distance(p, aim));
+    }
+    return { aim, duration };
+  }
   pass(i, lob = false) {
     const p = this.carrier,
       t = this.off[i];
@@ -370,16 +404,7 @@ export class Match {
       this.flight
     )
       return;
-    const speed = 19 + p.arm * 2.75;
-    // A short lob still needs enough air time to get over a defender.
-    const travel = (range) =>
-      0.12 + (lob ? Math.hypot(0.82, range / (speed * 0.76)) : range / speed);
-    let duration = travel(distance(p, t)),
-      aim;
-    for (let j = 0; j < 3; j++) {
-      aim = this.lead(t, duration);
-      duration = travel(distance(p, aim));
-    }
+    const { aim, duration } = this.trajectory(t, lob);
     // Full accuracy removes random scatter. A bonus star adds better receiver lead.
     const spread =
       Math.max(0, BASE_STARS - p.accuracy) * (0.15 + 0.24 * duration);
@@ -503,22 +528,17 @@ export class Match {
     if (
       this.attack &&
       !this.handoff &&
+      !f &&
+      (hot || this.time >= this.nextScan) &&
       !this.crossed &&
       !this.passed &&
       this.time >
         (hot ? 0.4 : this.readTime) +
           (BASE_STARS - c.awareness) * (hot ? 0.06 : 0.12)
     ) {
-      const value = (p) =>
-        distance(nearest(this.def, p), p) +
-        p.hands * 0.15 +
-        (p.z - c.z) * (this.deepRead ? 0.18 : 0.02);
-      let open = this.targets().sort((a, b) => value(b) - value(a));
-      if (
-        distance(nearest(this.def, open[0]), open[0]) > (hot ? 0.92 : 1.3) ||
-        this.time > 2.6
-      )
-        this.pass(open[0].slot);
+      const target = readField(this, hot);
+      this.nextScan = this.time + 0.09;
+      if (target) this.pass(target.slot);
       f = this.flight;
     }
     if (!this.crossed && !this.passed && !f) {

@@ -50,4 +50,6 @@ Receivers keep working after their initial routes. They look for space between d
 
 **tackle.js** simulates hips, shoulders and feet under gravity, grip constraints, body contact and turf friction. Forward progress uses the furthest hip position until the hips or shoulders go down, capped at 0.8 seconds. **motion.js** uses inverse kinematics to align the animated limbs with those positions. Up to two approaching defenders can join the primary tackler. The group shares momentum based on each player's weight and velocity.
 
+**quarterback.js** selects CPU concepts based on the yards needed and downs remaining. The QB evaluates projected separation, yards after the catch and coverage at the catch point. Fourth-down routes stretch to the marker, with an earlier throw under pressure.
+
 In the open field, CPU runners compare paths against defenders' projected movement and the sideline. They can spend stamina to juke or lower a shoulder. A missed diving tackle leaves the defender recovering for 0.32 seconds. Switch to a teammate with E to keep pursuing.
