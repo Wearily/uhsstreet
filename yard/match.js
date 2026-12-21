@@ -141,6 +141,7 @@ export class Match {
       });
     });
     this.keeper = this.release = this.blitz = false;
+    this.drop = false;
     this.blitzAt = Infinity;
     this.axis = 0;
     if (!this.house) this.off[0].z = Math.max(0.25, this.spot - 3);
@@ -160,6 +161,13 @@ export class Match {
       return;
     }
     if (this.phase === "ready") {
+      if (this.attack && k === "4") {
+        this.drop = !this.drop;
+        this.def[4].z = Math.min(
+          LENGTH + END - 1,
+          this.spot + (this.drop ? 5 : 1.7),
+        );
+      }
       if (!this.attack && k === "r" && this.house && !this.runUsed)
         this.keeper = !this.keeper;
       if (!this.attack && k === "4" && !this.keeper)
@@ -372,19 +380,22 @@ export class Match {
       (!this.house || this.keeper || this.blitz)
     )
       this.crossed = true;
+    const hot =
+      this.attack && this.blitz && distance(nearest(this.def, c), c) < 2.65;
     if (
       this.attack &&
       !this.keeper &&
       !this.crossed &&
       !this.passed &&
-      this.time > 1.55 + (BASE_STARS - c.awareness) * 0.12
+      this.time >
+        (hot ? 0.4 : 1.55) + (BASE_STARS - c.awareness) * (hot ? 0.06 : 0.12)
     ) {
       let open = this.targets().sort(
         (a, b) =>
           distance(nearest(this.def, b), b) - distance(nearest(this.def, a), a),
       );
       if (
-        distance(nearest(this.def, open[0]), open[0]) > 1.3 ||
+        distance(nearest(this.def, open[0]), open[0]) > (hot ? 0.92 : 1.3) ||
         this.time > 2.6
       )
         this.pass(open[0].slot);
@@ -476,7 +487,7 @@ export class Match {
           rate = 1.06;
         } else if (p.slot === 4) {
           tx = this.release ? a.x : clamp(c.x, -4, 4);
-          tz = this.release ? a.z + 1 : this.spot + 2;
+          tz = this.release ? a.z + 1 : this.spot + (this.drop ? 5 : 2);
         } else if (p.slot === 0 || (this.attack && this.call === 2)) {
           tx =
             p.slot === 0

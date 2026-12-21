@@ -180,7 +180,7 @@ function help(paused = false) {
     (house
       ? "Four downs to score from your zero after a score. No safeties. R calls one QB run per drive. A blitz unlocks free scrambles."
       : "Gain 10 yards in four downs. Safeties score 2.") +
-    "</p><p><b>1 / 2 / 3</b> &nbsp; Pick a play. 4 toggles a center route before the snap<br><b>Space</b> &nbsp; Snap or skip result<br><b>WASD / Arrows</b> &nbsp; Move &nbsp; <b>Shift</b> &nbsp; Sprint</p><p><b>Offense</b> &nbsp; Throw with 1 / 2 / 3 or 4 (released center) before crossing the blue line. Hold Shift for a lob. Space to juke or spring off a wall, Q to truck.</p><p><b>Defense</b> &nbsp; B sends the lineman at any time. Crossing the line also starts a blitz. E switches defenders. Space dives.</p><p><b>F</b> &nbsp; Spend full heat for a speed and contact boost. &nbsp; <b>C</b> &nbsp; Toggle close runs and tackles &nbsp; <b>Esc</b> &nbsp; Pause</p>" +
+    "</p><p><b>1 / 2 / 3</b> &nbsp; Pick a play. 4 toggles a center route before the snap<br><b>Space</b> &nbsp; Snap or skip result<br><b>WASD / Arrows</b> &nbsp; Move &nbsp; <b>Shift</b> &nbsp; Sprint</p><p><b>Offense</b> &nbsp; Throw with 1 / 2 / 3 or 4 (released center) before crossing the blue line. Hold Shift for a lob. Space to juke or spring off a wall, Q to truck.</p><p><b>Defense</b> &nbsp; 4 sets line depth. B sends the lineman at any time. Crossing the line also starts a blitz. E switches defenders. Space dives.</p><p><b>F</b> &nbsp; Spend full heat for a speed and contact boost. &nbsp; <b>C</b> &nbsp; Toggle close runs and tackles &nbsp; <b>Esc</b> &nbsp; Pause</p>" +
     button(paused ? "Resume" : "Back", "back", "primary") +
     (paused ? button("Quit match", "quit") : "") +
     "</div>";
@@ -277,6 +277,7 @@ function hud() {
     g.phase,
     g.note,
     g.call,
+    g.drop,
     g.keeper,
     g.runUsed,
     g.release,
@@ -315,6 +316,13 @@ function hud() {
             ),
           )
           .join("") +
+        (g.attack
+          ? button(
+              g.drop ? "4 DL Deep" : "4 DL Line",
+              "key4",
+              g.drop ? "chosen" : "",
+            )
+          : "") +
         (!g.attack && !g.keeper
           ? button(
               g.release ? "4 C Route" : "4 C Block",
@@ -408,8 +416,7 @@ function preview(g) {
       !g.keeper &&
       (i < 3 || g.release);
     if (!line.visible) continue;
-    let p = g.off[i + 1],
-      side = i === 0 ? -1 : 1;
+    const p = g.off[i + 1];
     let points = [[p.x, p.z]];
     if (i < 2) points.push([p.x, p.z + 4]);
     points.push(g.route(p, 1));
@@ -492,7 +499,19 @@ function draw(dt) {
         p.wall ? Math.sin((p.wall * Math.PI) / 0.4) * 0.83 : 0,
         p.z,
       );
-      m.root.rotation.z = p.wall ? Math.sign(p.x) * 0.45 : 0;
+      m.root.rotation.order = "YXZ";
+      const speed = Math.hypot(p.vx, p.vz);
+      const lateral =
+        p.vx * Math.cos(m.root.rotation.y) - p.vz * Math.sin(m.root.rotation.y);
+      const lean = p.wall
+        ? Math.sign(p.x) * 0.45
+        : speed > 2 && !p.stun
+          ? T.MathUtils.clamp(-lateral * 0.045, -0.19, 0.19)
+          : 0;
+      m.root.rotation.z =
+        g.phase === "ready"
+          ? 0
+          : T.MathUtils.lerp(m.root.rotation.z, lean, 1 - Math.exp(-dt * 14));
       let angle =
         Math.hypot(p.vx, p.vz) > 0.65
           ? Math.atan2(p.vx, p.vz)

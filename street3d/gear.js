@@ -467,7 +467,7 @@ export function dressAthlete(THREE, ctx) {
     const s = SIDE[sd], ua = B('upperarm' + sd).p, fa = B('forearm' + sd).p, ha = B('hand' + sd).p;
     const armSet = /upperarm|forearm|shoulder/;
     if (ctx.streetKit) {
-      band({A:ua,B:fa,t0:0.05,t1:0.86,rings:8,sectors:18,round:0.35,pad:k=>.006+.022*k,set:armSet,rmax:.126,color:k=>k===.75?col.accent:col.team,skin:'upperarm'+sd});
+      band({A:ua,B:fa,t0:0.02,t1:0.84,rings:12,sectors:24,round:0.25,pad:k=>.005+.009*k+.007*Math.sin(k*Math.PI),set:armSet,rmax:.126,color:k=>k===.75?col.accent:col.team,skin:'upperarm'+sd});
     }
     // shoulder stripes + sleeve cuff
     band({ A: ua, B: fa, t0: 0.2, t1: 0.29, pad: 0.0065, set: armSet, color: col.accent, skin: 'upperarm' + sd });
@@ -553,7 +553,7 @@ export function dressAthlete(THREE, ctx) {
     } else band({ A: sh, B: ft, t0: 0.56, t1: 0.63, pad: 0.0055, set: shSet, color: stripeA, skin: 'shin' + sd });
     }
     // high-top ankle collar (padded)
-    band({ A: sh, B: ft, t0: 0.8, t1: 1.0, rings: 3, sectors: 12, round: 0.4, pad: k => 0.008 + 0.009 * Math.sin(Math.min(1, k * 1.5) * Math.PI * 0.5), set: shSet, color: k => (k < 0.2 ? shoeAcc : shoeC), skin: 'shin' + sd, lip1: false });
+    if (!ctx.longPants) band({ A: sh, B: ft, t0: 0.8, t1: 1.0, rings: 3, sectors: 12, round: 0.4, pad: k => 0.008 + 0.009 * Math.sin(Math.min(1, k * 1.5) * Math.PI * 0.5), set: shSet, color: k => (k < 0.2 ? shoeAcc : shoeC), skin: 'shin' + sd, lip1: false });
     // --- sneaker: chunky sole wrapped around the foot outline, bends at the toe joint
     const P = M.P; let z0 = 9, z1 = -9, x0 = 9, x1 = -9;
     for (const i of footSet.verts) { const x = P[i * 3]; if (s * x < 0) continue; const z = P[i * 3 + 2]; z0 = Math.min(z0, z); z1 = Math.max(z1, z); x0 = Math.min(x0, x); x1 = Math.max(x1, x); }
@@ -574,7 +574,7 @@ export function dressAthlete(THREE, ctx) {
     geoPiece(place(new THREE.SphereGeometry(1, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), cx, 0.03, z1 - 0.043, 0, 0, 0, hx + 0.008, Math.max(0.02, tcy - 0.03 + 0.012), 0.058), lum(shoeC) > 0.6 ? shoeAcc : col.white, { skin: 'toe' + sd });
     // tongue + laces
     const tz = cast(M, triSet(M, shSet), cx, ft.y + 0.035, 0.4, 0, 0, -1), tzz = tz === Infinity ? ft.z + 0.06 : 0.4 - tz;
-    geoPiece(place(new THREE.BoxGeometry(0.058, 0.105, 0.018, 1, 2, 1), cx, ft.y + 0.045, tzz + 0.012, 0.3, 0, 0), (x, y) => (y > ft.y + 0.07 ? shoeAcc : shoeC), { skin: 'foot' + sd });
+    if (!ctx.longPants) geoPiece(place(new THREE.BoxGeometry(0.058, 0.105, 0.018, 1, 2, 1), cx, ft.y + 0.045, tzz + 0.012, 0.3, 0, 0), (x, y) => (y > ft.y + 0.07 ? shoeAcc : shoeC), { skin: 'foot' + sd });
     for (let i = 0; i < 3; i++) {
       const lz = ft.z + 0.075 + i * 0.03, t = cast(M, ftSet, cx, 0.3, lz, 0, -1, 0); if (t === Infinity) continue;
       geoPiece(place(new THREE.BoxGeometry(0.066, 0.007, 0.011), cx, 0.3 - t + 0.004, lz, 0.55, 0, 0), dist(shoeC, col.white) > 0.3 ? col.white : col.black, { skin: 'foot' + sd });

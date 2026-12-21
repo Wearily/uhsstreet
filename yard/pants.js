@@ -33,9 +33,14 @@ export function pants(material, long, color) {
           const seam = Math.pow(Math.max(0, x * dir), 80);
           const crease = Math.sin(u * 21 + z * 1.8 + x * 1.6);
           const r =
-            0.112 -
-            0.018 * Math.min(1, u) +
-            0.005 * crease +
+            0.115 -
+            0.009 * (1 - T.MathUtils.smoothstep(u, 0, 0.28)) -
+            0.035 * T.MathUtils.smoothstep(u, 0.22, 1.03) +
+            0.009 * Math.exp(-(((u - 1.32) / 0.21) ** 2)) -
+            0.009 * T.MathUtils.smoothstep(u, 1.4, 1.84) +
+            (0.0015 +
+              0.003 * Math.abs(z) * Math.exp(-(((u - 1.04) / 0.24) ** 2))) *
+              crease +
             0.004 * Math.sin(phase * 7 + u * 4) +
             (hem ? 0.005 : 0) +
             0.006 * seam;
@@ -46,7 +51,7 @@ export function pants(material, long, color) {
               r * z * (u < 1 ? 1.17 : 1.08) -
               Math.max(0, 1 - Math.abs(1.28 - u) * 4) * 0.012,
           );
-          const shade = (hem ? 0.69 : 0.91) + crease * 0.13 + seam * 0.32;
+          const shade = (hem ? 0.69 : 0.91) + crease * 0.062 + seam * 0.32;
           colors.push(color.r * shade, color.g * shade, color.b * shade);
           si.push(hip.i, knee.i, 0, 0);
           sw.push(1 - mix, mix, 0, 0);

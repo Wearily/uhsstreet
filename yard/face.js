@@ -1,128 +1,87 @@
-// Generic faces, bound to the same head as the interchangeable hair and caps.
-// Parameters are angles on the measured cranium, with depths in meters.
-export function sculpt({
-  headPatch,
-  headPt,
-  dirPole,
-  geoPiece,
-  place,
-  col,
-  mix,
-  C,
-  HEAD,
-  DEG,
-  THREE,
-}) {
-  const skin = col.skin,
-    deep = mix(skin, C(0x291114), 0.68),
-    lip = mix(skin, C(0x562228), 0.48);
-  const patch = (center, width, lo, hi, pad, color, nB = 4) => {
-    const edge = (f) => (a) =>
-      (typeof f === "function" ? f((a / DEG - center) / width) : f) * DEG;
-    headPatch({
-      a0: (center - width) * DEG,
-      a1: (center + width) * DEG,
-      nA: 12,
-      nB,
-      lip0: true,
-      lo: edge(lo),
-      hi: edge(hi),
-      pad,
-      color,
-    });
-  };
-  for (const side of [-1, 1]) {
-    let a = side * 21;
-    // Eye sockets, angled lids, irises and upper brows
-    patch(
-      a,
-      19,
-      (u) => 86 - u * side * 3,
-      (u) => 106 - 3 * u * u,
-      0.0015,
-      (k) => mix(skin, deep, Math.sin(k * Math.PI) * 0.85),
+// One neutral, replaceable CC0 head. Coordinates quantized to 0.1 mm.
+import data from "./head.json";
+import * as T from "three";
+const head = new T.BufferGeometry();
+head.setAttribute(
+  "position",
+  new T.Float32BufferAttribute(
+    data.xyz.map((n) => n / 10000),
+    3,
+  ),
+);
+head.setIndex(data.faces);
+head.computeVertexNormals();
+
+export function sculpt({ geoPiece, place, col, mix, C, HEAD }) {
+  const ink = C(0x211417),
+    skin = col.skin;
+  const shade = (x, y, z) => {
+    const dx = Math.abs(x);
+    const patch = (u, v, w, h) =>
+      Math.exp(-(((dx - u) / w) ** 2 + ((y - v) / h) ** 2));
+    const jaw = T.MathUtils.smoothstep(y, 1.596, 1.67);
+    let tone = mix(skin, ink, 0.35 * (1 - jaw));
+    if (z < 0.05) return tone;
+    const socket = patch(0.032, 1.708, 0.024, 0.011);
+    const brow = patch(
+      0.032,
+      1.722 + 0.004 * Math.sin((dx - 0.023) * 90),
+      0.025,
+      0.0048,
     );
-    patch(
-      a,
-      10,
-      (u) => 94 + 2 * u * u - u * side * 1.2,
-      (u) => 99 - 2 * u * u - u * side * 1.2,
-      0.0038,
-      C(0xd8c9ae),
-    );
-    patch(a - side, 3.6, 94, 99, 0.005, C(0x160f0b));
-    patch(
-      a,
-      12,
-      (u) => 92 + 2 * u * u - u * side * 1.3,
-      (u) => 94 + 2 * u * u - u * side * 1.3,
-      0.005,
-      deep,
-    );
-    patch(
-      a,
-      15,
-      (u) => 84 + 3 * u * u - u * side * 4,
-      (u) => 89 + 1.2 * u * u - u * side * 4,
-      0.006,
-      col.hair,
-    );
-    patch(
-      side * 32,
-      14,
-      (u) => 104 - u * side * 4,
-      (u) => 111 - u * side * 4,
-      0.003,
-      mix(skin, C(0x180e16), 0.8),
-    );
-    const p = headPt(dirPole(side * 89 * DEG, 102 * DEG), 0.002);
-    geoPiece(
-      place(
-        new THREE.SphereGeometry(0.015, 8, 6),
-        p.x,
-        p.y,
-        p.z,
-        0,
-        0,
-        0.12 * side,
-        1,
-        1.82,
-        0.78,
+    tone = mix(
+      tone,
+      ink,
+      Math.min(
+        0.98,
+        0.61 * socket + 1.46 * brow + 0.8 * patch(0.009, 1.659, 0.005, 0.003),
       ),
-      skin,
-      HEAD,
     );
+    return mix(
+      tone,
+      C(0x521d20),
+      0.63 * patch(0.005, 1.633, 0.022, 0.006) +
+        0.35 * patch(0.005, 1.635, 0.026, 0.002),
+    );
+  };
+  geoPiece(head.clone(), shade, HEAD);
+  geoPiece(
+    place(
+      new T.SphereGeometry(0.066, 20, 12),
+      0,
+      1.558,
+      0.001,
+      0,
+      0,
+      0,
+      1,
+      1.46,
+      1.04,
+    ),
+    mix(skin, ink, 0.21),
+    HEAD,
+  );
+  for (const s of [-1, 1]) {
+    const x = s * 0.03195;
+    const oval = (r, z, color, squash = 1) =>
+      geoPiece(
+        place(
+          new T.SphereGeometry(r, 16, 12),
+          x,
+          1.708,
+          z,
+          0,
+          0,
+          0,
+          1,
+          1,
+          squash,
+        ),
+        C(color),
+        HEAD,
+      );
+    oval(0.016, 0.0847, 0xc4ac96);
+    oval(0.0064, 0.099, 0x231513, 0.36);
+    oval(0.0038, 0.1001, 0x09090e, 0.35);
   }
-  patch(
-    0,
-    11,
-    87,
-    117,
-    (k, a) =>
-      0.002 +
-      0.023 *
-        Math.pow(1 - Math.abs(a) / (11 * DEG), 1.45) *
-        Math.sin(k * k * 2.95),
-    (k) => (k > 0.94 ? deep : skin),
-    9,
-  );
-  for (const s of [-1, 1]) patch(6 * s, 3, 113, 116, 0.007, deep);
-  patch(0, 16, (u) => 123 + 3 * u * u, 128, 0.005, lip);
-  patch(
-    0,
-    16,
-    (u) => 126 + u * u,
-    (u) => 128 + u * u,
-    0.006,
-    C(0x2a1013),
-  );
-  patch(0, 13, 128, (u) => 132 - u * u, 0.005, mix(lip, skin, 0.45));
-  patch(
-    0,
-    23,
-    (u) => 136 - 3 * u * u,
-    (u) => 146 - 5 * u * u,
-    0.003,
-    (k) => mix(skin, deep, (1 - k) * 0.54),
-  );
 }

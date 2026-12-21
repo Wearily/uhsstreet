@@ -256,3 +256,26 @@ test("both throws lead receivers through the cut and preserve momentum", () => {
     assert.ok(throwPass(true) > throwPass(false));
   }
 });
+
+test("a deep defensive front can still blitz late", () => {
+  const g = new Match(lineup, () => 0.95);
+  g.attack = 1;
+  g.setup();
+  g.action("4");
+  g.action(" ");
+  for (let i = 0; i < 40; i++) g.step(1 / 90);
+  assert.equal(g.def[4].z, 5);
+  g.action("b");
+  g.step(1 / 90);
+  assert.ok(g.def[4].vz < 0);
+});
+test("an unprotected CPU quarterback reads pressure and throws hot", () => {
+  const g = new Match(lineup, () => 0.25);
+  g.attack = 1;
+  g.setup();
+  g.action("2");
+  g.action(" ");
+  assert.ok(g.release && g.blitz);
+  for (let i = 0; i < 65 && !g.flight; i++) g.step(1 / 90);
+  assert.ok(g.flight);
+});

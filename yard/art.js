@@ -106,19 +106,21 @@ export function athlete(scene, a, id, away) {
   root.add(model);
   const height = a.height / 36 / 1.83,
     bulk = (Math.sqrt(a.weight / 145) * 70) / a.height;
-  model.scale.set(height * 1.28 * bulk ** 1.65, height, height * 1.17 * bulk);
+  model.scale.set(height * 1.14 * bulk ** 1.35, height, height * 1.09 * bulk);
   const team = {
     color: away ? 0xe4dccc : 0x211f26,
     trim: away ? 0x922237 : 0xf3b12f,
     pants: away ? 0xb79564 : 0x49546a,
   };
   const skin = [0xb66036, 0x89432d, 0xc77b4e, 0x83432d][id % 4];
+  const headCuts = [];
   let skeleton;
   model.traverse((m) => {
     if (!m.isSkinnedMesh) return;
     skeleton = m.skeleton;
     const geo = (m.geometry = m.geometry.clone());
     const { skinWeight: w, skinIndex: idx } = geo.attributes;
+    const skull = new Set();
     const colors = new Float32Array(w.count * 3);
     const color = new T.Color();
     for (let i = 0; i < w.count; i++) {
@@ -126,6 +128,7 @@ export function athlete(scene, a, id, away) {
       for (let k = 1; k < 4; k++)
         if (w.getComponent(i, k) > w.getComponent(i, j)) j = k;
       const bone = skeleton.bones[idx.getComponent(i, j)].name;
+      if (bone === "DEF-head" && !/Joint/i.test(m.material.name)) skull.add(i);
       let tint = /head|neck|hand|thumb|f_|forearm/.test(bone)
         ? skin
         : /hips|thigh/.test(bone)
@@ -140,6 +143,20 @@ export function athlete(scene, a, id, away) {
         .multiplyScalar(/Joint/i.test(m.material.name) ? 0.69 : 1)
         .toArray(colors, i * 3);
     }
+    if (skull.size)
+      headCuts.push(() => {
+        const triangles = [],
+          old = geo.index.array;
+        for (let i = 0; i < old.length; i += 3) {
+          if (
+            !skull.has(old[i]) &&
+            !skull.has(old[i + 1]) &&
+            !skull.has(old[i + 2])
+          )
+            triangles.push(old[i], old[i + 1], old[i + 2]);
+        }
+        geo.setIndex(triangles);
+      });
     geo.setAttribute("color", new T.BufferAttribute(colors, 3));
     m.material = new T.MeshStandardMaterial({
       vertexColors: true,
@@ -180,6 +197,8 @@ export function athlete(scene, a, id, away) {
     seed: 41 + id * 31,
     font: "Anton",
   });
+  // Fit headwear against the bind mesh before swapping in the sculpt.
+  for (const cut of headCuts) cut();
   const forearm = skeleton.bones.find((b) => b.name === "DEF-forearmR");
   const hand = skeleton.bones.find((b) => b.name === "DEF-handR");
   const mixer = new T.AnimationMixer(model);
@@ -218,7 +237,7 @@ export function athlete(scene, a, id, away) {
                 ? "Push_Loop"
                 : p.wall
                   ? "Jump_Loop"
-                  : ready && !holding
+                  : ready && !holding && (p.slot === 4 || p.slot === 3)
                     ? "Crouch_Idle_Loop"
                     : speed > 4.6
                       ? "Sprint_Loop"
@@ -228,6 +247,7 @@ export function athlete(scene, a, id, away) {
       let next = mixer.clipAction(clips.get(name));
       if (action !== next) {
         next.reset().play();
+        if (ready) next.time = next.getClip().duration * ((id * 0.382) % 1);
         if (name === "Death01") {
           next.setLoop(T.LoopOnce, 1);
           next.clampWhenFinished = true;
