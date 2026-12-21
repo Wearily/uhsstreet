@@ -1,0 +1,502 @@
+import * as T from "three";
+import { athlete, group, pigskin, venue } from "./art.js";
+import { players, lineup, Match, calls, clamp } from "./match.js";
+const $ = (s) => document.querySelector(s),
+  ui = $("main"),
+  labels = $("#labels");
+let mode = "home",
+  chosen = 0,
+  game,
+  ids = [...lineup],
+  picked = -1,
+  models = [],
+  keys = new Set(),
+  clock = 0,
+  signature = "",
+  audio;
+const scene = new T.Scene(),
+  camera = new T.PerspectiveCamera(44, 1, 0.05, 240);
+const renderer = new T.WebGLRenderer({
+  antialias: true,
+  powerPreference: "high-performance",
+});
+document.body.prepend(renderer.domElement);
+function resize() {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setPixelRatio(Math.min(1.5, devicePixelRatio));
+  renderer.setSize(innerWidth, innerHeight);
+}
+onresize = resize;
+resize();
+function beep(freq, length = 0.1) {
+  if (!audio) return;
+  let osc = audio.createOscillator(),
+    gain = audio.createGain();
+  osc.type = "triangle";
+  osc.frequency.value = freq;
+  gain.gain.setValueAtTime(0.19, audio.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + length);
+  osc.connect(gain).connect(audio.destination);
+  osc.start();
+  osc.stop(audio.currentTime + length);
+}
+function sound() {
+  audio ??= new AudioContext();
+  audio.resume();
+}
+function button(label, id, style = "") {
+  return (
+    '<button class="' + style + '" data-do="' + id + '">' + label + "</button>"
+  );
+}
+function size(p) {
+  return (
+    Math.floor(p.height / 12) +
+    "′" +
+    (p.height % 12) +
+    "″ &nbsp; / &nbsp; " +
+    p.weight +
+    " LB"
+  );
+}
+function profile() {
+  let p = players[chosen];
+  return (
+    '<div id="profile" class="row">' +
+    button("‹", "prev") +
+    "<div><h2><b>" +
+    String(chosen + 1).padStart(2, "0") +
+    "</b> " +
+    p.name +
+    "</h2><small>" +
+    size(p) +
+    "</small></div>" +
+    button("›", "next") +
+    "</div>"
+  );
+}
+function menu() {
+  mode = "home";
+  labels.innerHTML = "";
+  picked = -1;
+  ui.innerHTML =
+    '<section id="home"><header><div class="row"><span class="logo">UHS</span> &nbsp; Street Football</div><div>Rooftop &nbsp; / &nbsp; <b>05 v 05</b></div></header><div id="intro"><small>Pick-up football &nbsp; // &nbsp; Vol. 01</small><h1><span>UHS</span><br>STREET</h1></div><nav>' +
+    button(
+      '<div class="row">Quick match <span>➜</span></div>',
+      "play",
+      "primary",
+    ) +
+    button("Lineups", "teams") +
+    button("How to play", "help") +
+    "</nav>" +
+    profile() +
+    "<footer>First to 21 &nbsp; <b>///</b> &nbsp; The Yard</footer></section>";
+}
+const attrs = [
+  "Long speed",
+  "Agility",
+  "Acceleration",
+  "Arm",
+  "Accuracy",
+  "Routes",
+  "Catching",
+  "Break tackle",
+  "Blocking",
+  "Tackling",
+  "Hit power",
+  "Man",
+  "Zone",
+  "Awareness",
+  "Hustle",
+];
+function teams() {
+  mode = "teams";
+  let p = players[chosen];
+  let list =
+    '<div class="panel"><div class="row"><h2>Lineups</h2>' +
+    button("Done ✓", "back", "chosen") +
+    "</div><p>" +
+    (picked < 0
+      ? "Select a player to inspect or swap."
+      : "Select another slot to swap with <b>" +
+        p.name +
+        "</b> or select again to cancel.") +
+    '</p><div class="grid"> <b>Your crew</b><b style="color:coral">Rivals</b>Bench';
+  for (let i = 0; i < 5; i++)
+    for (let j of [i, i + 5, i + 10])
+      list += button(
+        (j < 10
+          ? "<b>" + ["QB", "1", "2", "3", "OL"][i] + "</b> &nbsp; "
+          : "") + players[ids[j]].name,
+        "slot" + j,
+        picked === j ? "chosen" : "",
+      );
+  ui.innerHTML =
+    list +
+    "</div><h3>" +
+    p.name +
+    " &nbsp; <b>" +
+    p.overall.toFixed(1) +
+    " OVR</b> &nbsp; " +
+    size(p) +
+    "</h3><p>" +
+    p.positions +
+    " &nbsp; • &nbsp; OFF " +
+    p.offense +
+    " / DEF " +
+    p.defense +
+    '</p><br><div class="stats">' +
+    Object.values(p)
+      .slice(7)
+      .map(
+        (v, i) => '<div class="row">' + attrs[i] + "<b>" + v + " / 6</b></div>",
+      )
+      .join("") +
+    "</div></div>";
+}
+function help(paused = false) {
+  mode = paused ? "pause" : "help";
+  ui.innerHTML =
+    '<div class="modal"><h2>' +
+    (paused ? "Timeout" : "Street rules") +
+    "</h2><p>First to 21 wins. Gain 10 yards in four downs. Touchdowns score 7. The side walls keep the ball live.</p><p><b>1 / 2 / 3</b> &nbsp; Choose a play before the snap<br><b>Space</b> &nbsp; Snap or skip result<br><b>WASD / Arrows</b> &nbsp; Move &nbsp; <b>Shift</b> &nbsp; Sprint</p><p><b>Offense</b> &nbsp; Run or throw with 1 / 2 / 3 before crossing the blue line. Space to juke or spring off a wall, Q to truck.</p><p><b>Defense</b> &nbsp; Run toward the carrier for a tackle. E switches defenders. Space dives.</p><p><b>F</b> &nbsp; Spend full heat for a speed and contact boost. &nbsp; <b>Esc</b> &nbsp; Pause</p>" +
+    button(paused ? "Resume" : "Back", "back", "primary") +
+    (paused ? button("Quit match", "quit") : "") +
+    "</div>";
+}
+function start() {
+  game = new Match(ids);
+  mode = "play";
+  signature = "";
+  keys.clear();
+  beep(240);
+}
+ui.onclick = (e) => {
+  let id = e.target.closest("button")?.dataset.do;
+  if (!id) return;
+  sound();
+  beep(440);
+  if (id === "play") start();
+  if (id === "help") help();
+  if (id === "teams") teams();
+  if (id === "pause") help(true);
+  if (id === "back" || id === "quit") {
+    if (mode === "pause" && id === "back") {
+      mode = "play";
+      signature = "";
+    } else menu();
+  }
+  if (id.startsWith("slot")) {
+    let j = +id.slice(4);
+    if (picked === -1) {
+      chosen = ids[j];
+      picked = j;
+    } else {
+      [ids[picked], ids[j]] = [ids[j], ids[picked]];
+      picked = -1;
+    }
+    teams();
+  }
+  if (id === "prev" || id === "next") {
+    chosen = (chosen + (id === "next" ? 1 : 14)) % 15;
+    menu();
+  }
+  if (id.startsWith("key")) game.action(id.slice(3));
+  e.target.closest("button")?.blur();
+};
+onkeydown = (e) => {
+  let k = e.key.toLowerCase();
+  if (e.repeat) return;
+  if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k))
+    e.preventDefault();
+  keys.add(k);
+  sound();
+  if (k === "escape") {
+    if (mode === "play") help(true);
+    else if (mode === "pause") {
+      mode = "play";
+      signature = "";
+    } else menu();
+    return;
+  }
+  if (mode === "play") {
+    game.action(k);
+    if (k === " ") beep(180);
+  } else if (mode === "home" && k === "enter") start();
+  else if (mode === "home" && k.startsWith("arrow"))
+    $(k === "arrowleft" ? "[data-do=prev]" : "[data-do=next]").click();
+};
+onkeyup = (e) => keys.delete(e.key.toLowerCase());
+onblur = () => {
+  keys.clear();
+  if (mode === "play") help(true);
+};
+function hud() {
+  let g = game,
+    p = g.user,
+    ready = g.phase === "ready";
+  let key = [
+    g.phase,
+    g.note,
+    g.call,
+    g.crossed,
+    p.id,
+    g.passed,
+    !!g.flight,
+    g.attack,
+    ...g.score,
+  ].join();
+  if (key !== signature) {
+    signature = key;
+    if (g.phase === "over") {
+      labels.innerHTML = "";
+      ui.innerHTML =
+        '<div class="modal"><h2>' +
+        (g.score[0] > g.score[1] ? "You win" : "Rivals win") +
+        "</h2><h2><b>" +
+        g.score.join(" – ") +
+        "</b></h2>" +
+        button("Rematch", "play", "primary") +
+        button("Main menu", "quit") +
+        "</div>";
+      return;
+    }
+    if (g.phase === "dead") beep(g.note.includes("Touchdown") ? 690 : 96, 0.34);
+    let plays = g.attack ? ["Man", "Blitz", "Zone"] : calls;
+    let info = ready
+      ? plays
+          .map((v, i) =>
+            button(
+              i + 1 + " " + v,
+              "key" + (i + 1),
+              g.call === i ? "chosen" : "",
+            ),
+          )
+          .join("") + button("[Space] Snap", "key ")
+      : g.phase === "dead"
+        ? "Space • Next play"
+        : g.attack
+          ? "E Switch &nbsp; Space Dive &nbsp; Shift Sprint"
+          : !g.passed && !g.crossed
+            ? "1 / 2 / 3 Pass &nbsp; Shift Sprint &nbsp; Space Juke"
+            : "Space Juke &nbsp; Q Truck &nbsp; Shift Sprint";
+    ui.innerHTML =
+      '<div class="row" id="score"><b>Crew &nbsp; ' +
+      g.score[0] +
+      '</b><span style="color:coral">' +
+      g.score[1] +
+      " &nbsp; Rivals</span><span>" +
+      (g.attack ? "DEF" : "OFF") +
+      " &nbsp; " +
+      ["", "1st", "2nd", "3rd", "4th"][g.down] +
+      " & " +
+      (g.marker === 40 ? "Goal" : Math.ceil(g.marker - g.spot)) +
+      "</span>" +
+      button("Pause", "pause") +
+      '</div><div id="bottom">' +
+      info +
+      '</div><div id="meter">' +
+      p.name +
+      '<meter id="gas" max="1"></meter><b>Heat [F]</b><meter id="heat" max="100"></meter></div>' +
+      (g.note ? '<div id="banner">' + g.note + "</div>" : "");
+  }
+  if ($("#gas")) {
+    $("#gas").value = p.energy;
+    $("#heat").value = g.heat;
+  }
+}
+await document.fonts.load("30px Anton");
+venue(scene);
+let ball = pigskin(scene);
+const cache = new Map();
+function model(id, away) {
+  let key = id + ":" + Number(away);
+  if (!cache.has(key)) cache.set(key, athlete(scene, players[id], id, away));
+  return cache.get(key);
+}
+function line(color) {
+  let m = new T.Mesh(
+    new T.PlaneGeometry(20, 0.115),
+    new T.MeshBasicMaterial({ color }),
+  );
+  scene.add(m);
+  m.rotation.x = -Math.PI / 2;
+  return m;
+}
+const scrimmage = line(0x32cfff),
+  marker = line(0xffca14),
+  ring = new T.Mesh(
+    new T.RingGeometry(0.69, 0.79, 40),
+    new T.MeshBasicMaterial({ color: 0xdbff30, side: T.DoubleSide }),
+  );
+scene.add(ring);
+ring.rotation.x = -Math.PI / 2;
+const point = new T.Vector3();
+const routes = Array.from({ length: 3 }, () => {
+  let line = new T.Line(
+    new T.BufferGeometry(),
+    new T.LineDashedMaterial({
+      color: 0xddff44,
+      dashSize: 0.52,
+      gapSize: 0.25,
+    }),
+  );
+  scene.add(line);
+  return line;
+});
+function preview(g) {
+  for (let [i, line] of routes.entries()) {
+    line.visible = mode === "play" && g.phase === "ready" && !g.attack;
+    if (!line.visible) continue;
+    let p = g.off[i + 1],
+      side = i === 0 ? -1 : 1;
+    let points = [[p.x, p.z]];
+    if (i < 2) points.push([p.x, p.z + 4]);
+    points.push([
+      i === 2 ? 8 : side * [1, 8, -9][g.call],
+      g.spot + (i === 2 ? 5 : g.call === 2 ? 9 : 24),
+    ]);
+    line.geometry.setFromPoints(
+      points.map(([x, z]) => new T.Vector3(x, 0.03, Math.min(z, 44))),
+    );
+    line.computeLineDistances();
+  }
+}
+function follow(m) {
+  m.chest.add(ball);
+  ball.position.set(-0.298, 0.314, 0.29);
+  ball.rotation.set(0.55, -0.25, -0.4);
+}
+function showLabel(p, content, index) {
+  let tag =
+    labels.children[index] ||
+    labels.appendChild(document.createElement("span"));
+  tag.textContent = content;
+  point.set(p.x, 2.3, p.z).project(camera);
+  tag.style.left = (point.x + 1) * 50 + "%";
+  tag.style.top = (1 - point.y) * 50 + "%";
+}
+function draw() {
+  cache.forEach((m) => (m.root.visible = false));
+  preview(game);
+  let playing = mode === "play" || mode === "pause";
+  scrimmage.visible = marker.visible = ring.visible = playing;
+  if (!playing) {
+    let m = model(chosen, ids.indexOf(chosen) >= 5 && ids.indexOf(chosen) < 10);
+    let offset = mode === "teams" ? 0.495 : 0.417;
+    m.root.visible = true;
+    m.root.rotation.z = 0;
+    m.root.position.set(0, 0, 7);
+    m.root.rotation.y = -0.38;
+    m.pose(clock * 1.8, { vx: 0, vz: 0 }, true, true);
+    follow(m);
+    camera.position.set(0, 1.04, 7 + Math.max(3.18, 2.55 / camera.aspect));
+    camera.lookAt(0, 1.04, 7);
+    camera.setViewOffset(
+      innerWidth,
+      innerHeight,
+      (-innerWidth * offset) / 2,
+      0,
+      innerWidth,
+      innerHeight,
+    );
+  } else {
+    let g = game,
+      c = g.carrier,
+      f = g.flight,
+      u = g.user;
+    camera.clearViewOffset();
+    if (g.phase === "dead" && g.timer > 1.9 && c.stun)
+      camera.position.x += 0.12 * Math.sin(g.timer * 94);
+    let goal = f ? f.age / f.duration : 0;
+    let x = f ? T.MathUtils.lerp(f.x, f.tx, goal) : c.x,
+      z = f ? T.MathUtils.lerp(f.z, f.tz, goal) : c.z;
+    let focus = g.off[0].team ? -1 : 1;
+    let wide = clamp(1.6 / camera.aspect, 1, 2);
+    let dist = (g.passed && !f ? 10 : 14) * wide;
+    let lead = focus < 0 && !g.passed ? 7 : 0;
+    let target = new T.Vector3(x * 0.66, dist * 0.64, z + lead - focus * dist);
+    if (g.phase === "ready" || camera.position.distanceTo(target) > 30)
+      camera.position.copy(target);
+    else camera.position.lerp(target, 0.13);
+    camera.lookAt(x * 0.69, 0.3, z + lead + focus * 4);
+    camera.updateMatrixWorld();
+    ring.position.set(u.x, 0.029, u.z);
+    scrimmage.position.set(0, 0.018, g.spot);
+    marker.position.set(0, 0.018, g.marker);
+    let count = 0;
+    for (let p of g.all) {
+      let m = model(p.id, p.team === 1);
+      m.root.visible = true;
+      m.root.position.set(
+        p.x,
+        p.wall ? Math.sin((p.wall * Math.PI) / 0.4) * 0.83 : 0,
+        p.z,
+      );
+      m.root.rotation.z = p.wall ? Math.sign(p.x) * 0.45 : 0;
+      let angle =
+        Math.hypot(p.vx, p.vz) > 0.65
+          ? Math.atan2(p.vx, p.vz)
+          : g.off.includes(p)
+            ? 0
+            : Math.PI;
+      if (g.phase === "ready") m.root.rotation.y = angle;
+      else
+        m.root.rotation.y +=
+          Math.atan2(
+            Math.sin(angle - m.root.rotation.y),
+            Math.cos(angle - m.root.rotation.y),
+          ) * 0.3;
+      m.pose(clock * 14 + p.id, p, p === c && !f, false, g.phase === "ready");
+      if (!f && p === c) follow(m);
+      if (g.phase === "live" || g.phase === "ready") {
+        if (
+          !g.attack &&
+          !g.passed &&
+          !g.crossed &&
+          g.off.includes(p) &&
+          p.slot > 0 &&
+          p.slot < 4
+        )
+          showLabel(p, p.slot + " • " + p.name, count++);
+        else if (p === u || (p === c && !f)) showLabel(p, p.name, count++);
+      }
+    }
+    while (labels.children.length > count) labels.lastChild.remove();
+    if (f) {
+      scene.add(ball);
+      ball.position.set(
+        x,
+        1.5 + 4.905 * f.duration ** 2 * goal * (1 - goal),
+        z,
+      );
+      ball.rotation.set(clock * 13, 0, 0);
+      ball.scale.setScalar(1.42);
+    } else ball.scale.setScalar(1);
+    if (mode === "play") hud();
+  }
+  renderer.render(scene, camera);
+}
+menu();
+let last = performance.now(),
+  elapsed = 0;
+function frame(now) {
+  let dt = Math.min(0.12, (now - last) / 1000);
+  last = now;
+  if (mode !== "pause") clock += dt;
+  if (mode === "play") {
+    elapsed += dt;
+    let axis = (a, b) => Number(keys.has(a) || keys.has(b));
+    let x = axis("a", "arrowleft") - axis("d", "arrowright"),
+      z = axis("w", "arrowup") - axis("s", "arrowdown");
+    while (elapsed >= 1 / 90) {
+      let side = game.attack ? -1 : 1;
+      game.step(1 / 90, x * side, z * side, keys.has("shift"));
+      elapsed -= 1 / 90;
+    }
+  }
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
