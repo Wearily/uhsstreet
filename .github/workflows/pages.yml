@@ -22,11 +22,13 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - name: Build site folder (launcher + emulator only, never game files)
+      - name: Build site folder (launcher, emulator and web games)
         run: |
           mkdir -p _site
           cp index.html coi-serviceworker.js .nojekyll _site/
           cp -r emulator street3d _site/
+          mkdir -p _site/yard
+          cp yard/index.html _site/yard/
       - uses: actions/configure-pages@v5
         with:
           enablement: true
