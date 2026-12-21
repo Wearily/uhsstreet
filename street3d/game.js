@@ -8,6 +8,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createFX } from './fx.js';
 import { createUI } from './ui.js';
 import { createAudio } from './audio.js';
+import { buildVenue } from './venue.js';
+import { dressAthlete } from './gear.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
@@ -271,14 +273,51 @@ function mode() {
   return 'run';
 }
 
+// Passing is a real projectile: the ball leaves the hand with a velocity, gravity pulls it down,
+// and whoever gets a hand to it in flight catches, tips or picks it.
+const GRAV = 10.7, HAND_Z = 1.9, CATCH_Z = 1.35;
+
+// where will this player be T seconds from now if they keep running their route?
+function predictPos(r, T) {
+  const sp = speedOf(r, 0.92);
+  let x = r.x, y = r.y, left = sp * T;
+  if (r.team === G.offense && r.route && G.ball.state !== 'air') {
+    let i = r.routeIdx;
+    while (i < r.route.length && left > 0) {
+      const pt = r.route[i], d = Math.hypot(pt.x - x, pt.y - y);
+      if (d > left) { x += (pt.x - x) / d * left; y += (pt.y - y) / d * left; left = 0; }
+      else { x = pt.x; y = pt.y; left -= d; i++; }
+    }
+    if (left > 0) {
+      const last = r.route[r.route.length - 1];
+      if (!last.stop) {
+        const prev = r.route.length > 1 ? r.route[r.route.length - 2] : { x: last.x - 1, y: last.y };
+        let dx = last.x - prev.x, dy = last.y - prev.y;
+        if (i < r.route.length || !r.contDir) { /* keep */ } else { dx = r.contDir.x; dy = r.contDir.y; }
+        const n = Math.hypot(dx, dy) || 1; x += dx / n * left; y += dy / n * left;
+      }
+    }
+  } else { x += r.vx * T; y += r.vy * T; }
+  return { x: clamp(x, 0.8, FIELD_LEN - 0.8), y: clamp(y, 0.8, FIELD_W - 0.8) };
+}
+
 function leadTarget(qb, r) {
-  const sp = 21 + qb.d.arm * 0.09;
-  let tx = r.x, ty = r.y, T = 0;
-  for (let i = 0; i < 3; i++) {
-    T = Math.hypot(tx - qb.x, ty - qb.y) / sp;
-    tx = r.x + r.vx * T; ty = r.y + r.vy * T;
+  // short throws are bullets, long ones get air under them
+  let d = Math.hypot(r.x - qb.x, r.y - qb.y), T = 0, P = r, sp = 0;
+  for (let i = 0; i < 4; i++) {
+    sp = (d < 14 ? 23 : d < 26 ? 20.5 : 18.5) + qb.d.arm * 0.05;
+    T = Math.max(0.28, d / sp);
+    P = predictPos(r, T);
+    d = Math.hypot(P.x - qb.x, P.y - qb.y);
   }
-  return { x: clamp(tx, 0.5, FIELD_LEN - 0.5), y: clamp(ty, 0.6, FIELD_W - 0.6), T, sp };
+  return { x: P.x, y: P.y, T, sp };
+}
+
+function launch(b, x, y, z, tx, ty, T) {
+  b.x = x; b.y = y; b.z = z;
+  b.vx = (tx - x) / T; b.vy = (ty - y) / T;
+  b.vz = (CATCH_Z - z) / T + GRAV * T / 2;
+  Object.assign(b, { sx: x, sy: y, tx, ty, T, t: 0 });
 }
 
 function throwBall(qb, r) {
@@ -286,45 +325,72 @@ function throwBall(qb, r) {
   const L = leadTarget(qb, r);
   const d = Math.hypot(L.x - qb.x, L.y - qb.y);
   const pressure = G.players.some(o => o.team !== qb.team && o.stun <= 0 && dist(o, qb) < 2.5) ? 1.8 : 1;
-  const err = ((100 - qb.d.arm) / 100 * 0.8 + d * 0.025) * pressure;
+  const moving = Math.hypot(qb.vx, qb.vy) > 3 ? 1.35 : 1;
+  const err = ((100 - qb.d.arm) / 100 * 0.7 + d * 0.022) * pressure * moving;
   const tx = clamp(L.x + rand(-err, err), 0.5, FIELD_LEN - 0.5);
   const ty = clamp(L.y + rand(-err, err), 0.6, FIELD_W - 0.6);
-  const T = Math.max(0.25, Math.hypot(tx - qb.x, ty - qb.y) / L.sp);
   b.throwAt = G.liveT;
-  Object.assign(b, { state: 'air', sx: qb.x, sy: qb.y, tx, ty, t: 0, T, target: r, thrower: qb, peak: 1.2 + d * 0.09, thrown: true });
+  const f = qb.face;
+  Object.assign(b, { state: 'air', target: r, thrower: qb, thrown: true, tipped: false, tried: new Set([qb]) });
+  launch(b, qb.x + Math.cos(f) * 0.4, qb.y + Math.sin(f) * 0.4, HAND_Z, tx, ty, L.T);
   SFX.throw();
   if (G.user === qb.team) G.ctrl = r;
 }
 
-function resolveCatch() {
-  const b = G.ball, r = b.target, L = { x: b.tx, y: b.ty };
-  const opp = G.players.filter(p => p.team !== r.team && p.stun <= 0 && p.dive >= 0);
-  let nd = null, ndD = 99;
-  for (const o of opp) { const d = dist(o, L); if (d < ndD) { ndD = d; nd = o; } }
-  const rd = r.stun > 0 ? 99 : dist(r, L);
-  // a different teammate might be closer (rare)
-  let catcher = null, intercept = null;
-  if (rd <= 1.6) {
-    let pc = 0.5 + r.d.hands / 230 - (ndD < 1.6 ? (1.6 - ndD) * 0.3 : 0);
-    if (G.fire[r.team] > 0) pc += 0.1;
-    if (Math.random() < pc) catcher = r;
-    else if (ndD < 1.2 && Math.random() < 0.25 + nd.d.hands / 500) intercept = nd;
-  } else if (ndD <= 1.5) {
-    if (Math.random() < 0.4 + nd.d.hands / 400) intercept = nd;
-  }
-  if (catcher) {
-    Object.assign(b, { state: 'held', holder: catcher, z: 0.8 });
-    SFX.catch(); addHype(catcher.team, 8); fxEvent('catch', catcher.x, catcher.y);
-    popup(catcher.x, catcher.y, 'CAUGHT!', '#fff');
-  } else if (intercept) {
-    Object.assign(b, { state: 'held', holder: intercept, z: 0.8 });
-    intercept.dive = 0; intercept.stun = 0;
-    SFX.catch(); SFX.pick(); intercept.team === G.user ? audio.crowd.cheer(2.5) : audio.crowd.groan(); addHype(intercept.team, 25); fxEvent('catch', intercept.x, intercept.y);
-    setBanner('PICKED OFF!', intercept.d.name, TEAMS[intercept.team].color);
+function secure(p, isPick) {
+  const b = G.ball;
+  Object.assign(b, { state: 'held', holder: p, z: 0.9 });
+  if (isPick) {
+    p.dive = 0; p.stun = 0;
+    SFX.catch(); SFX.pick(); p.team === G.user ? audio.crowd.cheer(2.5) : audio.crowd.groan(); addHype(p.team, 25); fxEvent('catch', p.x, p.y);
+    setBanner('PICKED OFF!', p.d.name, TEAMS[p.team].color);
   } else {
-    b.state = 'loose'; b.x = L.x; b.y = L.y; b.z = 0;
-    SFX.incomplete(); audio.crowd.groan();
-    endPlay({ kind: 'inc' });
+    SFX.catch(); addHype(p.team, 8); fxEvent('catch', p.x, p.y);
+    popup(p.x, p.y, b.tipped ? 'TIP DRILL!' : 'CAUGHT!', '#fff');
+  }
+}
+
+function tipBall(p) {
+  const b = G.ball, a = Math.atan2(b.vy, b.vx) + rand(-1.1, 1.1), sp = Math.hypot(b.vx, b.vy) * rand(0.15, 0.4);
+  b.vx = Math.cos(a) * sp; b.vy = Math.sin(a) * sp; b.vz = rand(2.5, 5.5); b.tipped = true;
+  const T = (b.vz + Math.sqrt(b.vz * b.vz + 2 * GRAV * Math.max(0, b.z - 0.15))) / GRAV;
+  b.tx = clamp(b.x + b.vx * T, 0.5, FIELD_LEN - 0.5); b.ty = clamp(b.y + b.vy * T, 0.5, FIELD_W - 0.5);
+  popup(p.x, p.y, 'TIPPED!', '#ffd23f'); thud(0.15);
+}
+
+function flyBall(dt) {
+  const b = G.ball, steps = Math.max(1, Math.ceil(dt / 0.008)), h = dt / steps;
+  for (let s = 0; s < steps; s++) {
+    b.vz -= GRAV * h;
+    b.x += b.vx * h; b.y += b.vy * h; b.z += b.vz * h; b.t += h / b.T;
+    // anyone who can get a hand on it gets one try
+    for (const p of G.players) {
+      if (b.tried.has(p) || p.stun > 0 || p.downed) continue;
+      const isTarget = p === b.target, mine = p.team === b.thrower.team;
+      const reach = isTarget ? 1.15 : mine ? 0.8 : 0.9, top = p.dive > 0 ? 1.6 : (isTarget || !mine ? 2.75 : 2.3);
+      if (b.z > top || b.z < 0.25 || Math.hypot(p.x - b.x, p.y - b.y) > reach) continue;
+      b.tried.add(p);
+      const flat = Math.hypot(b.vx, b.vy);
+      if (mine) {
+        let nd = 99; for (const o of G.players) if (o.team !== p.team && o.stun <= 0) nd = Math.min(nd, dist(o, p));
+        let pc = 0.62 + p.d.hands / 260 - (nd < 1.5 ? (1.5 - nd) * 0.28 : 0) - Math.max(0, flat - 24) * 0.02 - (isTarget ? 0 : 0.2) - (b.z > 2.3 ? 0.1 : 0);
+        if (G.fire[p.team] > 0) pc += 0.1;
+        if (Math.random() < pc) { secure(p, false); return; }
+        if (Math.random() < 0.5) tipBall(p);
+        else popup(p.x, p.y, 'DROPPED', '#ff5a5f');
+      } else {
+        const facing = Math.cos(p.face) * -b.vx + Math.sin(p.face) * -b.vy > 0;
+        const pick = (0.1 + p.d.hands / 420) * (facing ? 1 : 0.45) * (b.tipped ? 1.5 : 1) * DIFFS[G.diff].int;
+        if (Math.random() < pick) { secure(p, true); return; }
+        if (Math.random() < 0.6) tipBall(p);
+      }
+    }
+    if (b.z <= 0.14) {
+      b.z = 0.14; b.state = 'loose'; b.vz = Math.abs(b.vz) * 0.38; b.vx *= 0.5; b.vy *= 0.5; b.bounce = 3;
+      SFX.incomplete(); audio.crowd.groan();
+      endPlay({ kind: 'inc' });
+      return;
+    }
   }
 }
 
@@ -629,11 +695,7 @@ function updateLive(dt) {
     }
     if (m === 'pocket' && h.x > G.los + 0.5) { b.qbRun = true; popup(h.x, h.y, 'QB KEEPS IT', '#fff'); }
   } else if (b.state === 'air') {
-    b.t += dt / b.T;
-    const t = Math.min(1, b.t);
-    b.x = b.sx + (b.tx - b.sx) * t; b.y = b.sy + (b.ty - b.sy) * t;
-    b.z = 0.9 + 4 * b.peak * t * (1 - t);
-    if (b.t >= 1) resolveCatch();
+    flyBall(dt);
   }
   if (G.screen !== 'live') return;
 
@@ -980,9 +1042,6 @@ renderer.toneMappingExposure = 1.05;
 const MAX_ANISO = renderer.capabilities.getMaxAnisotropy();
 
 const scene = new THREE.Scene();
-const SKY = 0x0b1020;
-scene.background = new THREE.Color(SKY);
-scene.fog = new THREE.Fog(SKY, 75, 210);
 const camera = new THREE.PerspectiveCamera(42, W / H, 0.3, 600);
 camera.position.set(-20, 16, MID_Y);
 
@@ -1080,16 +1139,6 @@ const field = mesh(new THREE.PlaneGeometry(FIELD_LEN, FIELD_W), std(0xffffff, { 
 field.rotation.x = -Math.PI / 2;
 scene.add(field);
 
-// sidewalk / street around the lot
-const slabTex = canvasTex(256, 256, (g, w, h) => {
-  g.fillStyle = '#5d5a56'; g.fillRect(0, 0, w, h);
-  for (let i = 0; i < 5000; i++) { const v = 70 + rnd() * 50 | 0; g.fillStyle = `rgba(${v},${v - 2},${v - 5},.35)`; g.fillRect(rnd() * w, rnd() * h, 2, 2); }
-  g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = 3; g.strokeRect(0, 0, w, h);
-}, { repeat: [100, 100] });
-const ground = mesh(new THREE.PlaneGeometry(300, 300), std(0xffffff, { map: slabTex, roughness: 0.9 }), 40, -0.02, MID_Y, false, true);
-ground.rotation.x = -Math.PI / 2;
-scene.add(ground);
-
 // end zones (repainted for whoever is defending them)
 const ezTexCache = {};
 function ezTexture(team) {
@@ -1125,170 +1174,10 @@ const losLine = new THREE.Mesh(new THREE.PlaneGeometry(0.22, FIELD_W), lineMat(0
 const fdLine = new THREE.Mesh(new THREE.PlaneGeometry(0.22, FIELD_W), lineMat(0xffd23f));
 for (const l of [losLine, fdLine]) { l.rotation.x = -Math.PI / 2; l.position.set(0, 0.012, MID_Y); scene.add(l); }
 
-// brick walls with graffiti
-const brickTex = canvasTex(512, 256, (g, w, h) => {
-  g.fillStyle = '#4a4440'; g.fillRect(0, 0, w, h);
-  const bw = 64, bh = 24;
-  for (let y = 0, row = 0; y < h; y += bh, row++)
-    for (let x = -(row % 2) * bw / 2; x < w; x += bw) {
-      const r = 110 + rnd() * 40 | 0, gg = 45 + rnd() * 20 | 0;
-      g.fillStyle = `rgb(${r},${gg},${gg - 15})`; g.fillRect(x + 2, y + 2, bw - 4, bh - 4);
-      for (let i = 0; i < 30; i++) { g.fillStyle = `rgba(0,0,0,${rnd() * 0.2})`; g.fillRect(x + 2 + rnd() * (bw - 6), y + 2 + rnd() * (bh - 6), 3, 3); }
-    }
-}, { repeat: [1, 1] });
-function wall(len, height, x, z, rotY) {
-  const t = brickTex.clone(); t.needsUpdate = true; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(len / 5.3, height / 2.65);
-  const m = mesh(new THREE.BoxGeometry(len, height, 0.8), std(0xffffff, { map: t, roughness: 0.95 }), x, height / 2, z);
-  m.rotation.y = rotY || 0; scene.add(m);
-  const cap = mesh(new THREE.BoxGeometry(len + 0.2, 0.25, 1.0), std(0x77736d), x, height + 0.12, z);
-  cap.rotation.y = rotY || 0; scene.add(cap);
-  return m;
-}
-const WALL_H = 3.4;
-wall(98, WALL_H, 40, -2.2); wall(98, WALL_H, 40, FIELD_W + 2.2);
-
-const TAGS = ['UHS', 'NO REFS', 'BLOCK', 'HYPE', 'RUN IT', '#1', 'STREET', 'GO DEEP', 'UHS', 'LOT 9'];
-const TAG_COLS = [['#ffd23f', '#e4572e'], ['#3bceac', '#0e3b43'], ['#ee4266', '#ffd23f'], ['#7cc6fe', '#1b2cc1'], ['#ffffff', '#ee4266'], ['#b388ff', '#2a0a5e']];
-function tagTexture(text, cols) {
-  return canvasTex(512, 200, (g, w, h) => {
-    g.translate(w / 2, h / 2); g.rotate((rnd() - 0.5) * 0.2);
-    g.font = `${text.length > 5 ? 74 : 96}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.lineJoin = 'round';
-    g.lineWidth = 26; g.strokeStyle = '#111'; g.strokeText(text, 0, 0);
-    g.lineWidth = 12; g.strokeStyle = cols[1]; g.strokeText(text, 0, 0);
-    g.fillStyle = cols[0]; g.fillText(text, 0, 0);
-    // drips
-    g.fillStyle = cols[0];
-    for (let i = 0; i < 6; i++) { const x = (rnd() - 0.5) * w * 0.7; g.fillRect(x, 20, 4, 30 + rnd() * 50); }
-  });
-}
-for (let i = 0; i < 14; i++) {
-  const top = i % 2 === 0;
-  const tm = new THREE.MeshStandardMaterial({ map: tagTexture(TAGS[i % TAGS.length], TAG_COLS[i % TAG_COLS.length]), transparent: true, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2 });
-  const p = new THREE.Mesh(new THREE.PlaneGeometry(6, 2.35), tm);
-  const x = -3 + (i / 14) * 86 + rnd() * 4;
-  p.position.set(x, 1.6 + rnd() * 0.6, top ? -1.78 : FIELD_W + 1.78);
-  p.rotation.y = top ? 0 : Math.PI;
-  scene.add(p);
-}
-
-// chain-link fences behind each end zone
-const linkTex = canvasTex(64, 64, (g, w, h) => {
-  g.strokeStyle = 'rgba(200,205,212,1)'; g.lineWidth = 3;
-  g.beginPath(); g.moveTo(0, 0); g.lineTo(w, h); g.moveTo(w, 0); g.lineTo(0, h); g.stroke();
-}, { repeat: [44, 5] });
-for (const fx of [-2.4, FIELD_LEN + 2.4]) {
-  const f = mesh(new THREE.PlaneGeometry(FIELD_W + 5, 5), new THREE.MeshStandardMaterial({ map: linkTex, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, metalness: 0.6, roughness: 0.4 }), fx, 2.5, MID_Y, true, false);
-  f.rotation.y = Math.PI / 2; scene.add(f);
-  for (let z = -2; z <= FIELD_W + 2; z += 4) scene.add(mesh(new THREE.CylinderGeometry(0.07, 0.07, 5.2, 8), std(0x8a8f96, { metalness: 0.7, roughness: 0.4 }), fx, 2.6, z));
-  scene.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, FIELD_W + 5, 8), std(0x8a8f96, { metalness: 0.7, roughness: 0.4 }), fx, 5.1, MID_Y).rotateX(Math.PI / 2));
-}
-
-// city blocks
-const windowTex = [0, 1, 2].map(v => canvasTex(256, 512, (g, w, h) => {
-  g.fillStyle = ['#1b1f2a', '#231d1c', '#1c2322'][v]; g.fillRect(0, 0, w, h);
-  const cw = 32, ch = 40;
-  for (let y = 12; y < h - ch; y += ch) for (let x = 10; x < w - cw + 6; x += cw) {
-    const lit = rnd();
-    g.fillStyle = lit < 0.32 ? ['#ffd88a', '#ffe9b8', '#9fd2ff', '#ffb46b'][rnd() * 4 | 0] : '#0c0e14';
-    g.fillRect(x, y, cw - 12, ch - 16);
-  }
-}));
-const windowEmit = windowTex.map(t => t);
-for (let i = 0; i < 46; i++) {
-  const side = i % 4;
-  const wdt = 12 + rnd() * 16, dep = 10 + rnd() * 10, ht = 14 + rnd() * 42;
-  let x, z;
-  if (side === 0) { x = -40 + rnd() * 160; z = -14 - dep / 2 - rnd() * 18; }
-  else if (side === 1) { x = -40 + rnd() * 160; z = FIELD_W + 14 + dep / 2 + rnd() * 18; }
-  else if (side === 2) { x = -16 - wdt / 2 - rnd() * 22; z = -20 + rnd() * 76; }
-  else { x = FIELD_LEN + 16 + wdt / 2 + rnd() * 22; z = -20 + rnd() * 76; }
-  const v = rnd() * 3 | 0;
-  const m = mesh(new THREE.BoxGeometry(wdt, ht, dep), new THREE.MeshStandardMaterial({
-    color: 0xffffff, map: windowTex[v], emissive: 0xffffff, emissiveMap: windowEmit[v], emissiveIntensity: 0.85, roughness: 0.9,
-  }), x, ht / 2, z, false, false);
-  scene.add(m);
-  if (rnd() < 0.25) { // rooftop water tank
-    const tank = new THREE.Group();
-    tank.add(mesh(new THREE.CylinderGeometry(1.6, 1.6, 3, 14), std(0x3a2a20), 0, 3.5, 0, false, false));
-    tank.add(mesh(new THREE.ConeGeometry(1.8, 1.2, 14), std(0x2a1d16), 0, 5.6, 0, false, false));
-    for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) tank.add(mesh(new THREE.CylinderGeometry(0.1, 0.1, 2, 6), std(0x222222), a, 1, b, false, false));
-    tank.position.set(x + (rnd() - 0.5) * wdt * 0.4, ht, z); scene.add(tank);
-  }
-}
-
-// lights: cool night ambience + warm floodlights
-scene.add(new THREE.HemisphereLight(0x8fa6ff, 0x2a2016, 0.55));
-const key = new THREE.DirectionalLight(0xfff1d6, 1.55);
-key.position.set(30, 60, -25); key.target.position.set(40, 0, MID_Y);
-key.castShadow = true;
-key.shadow.mapSize.set(4096, 4096);
-Object.assign(key.shadow.camera, { left: -55, right: 55, top: 40, bottom: -40, near: 10, far: 160 });
-key.shadow.bias = -0.0004; key.shadow.normalBias = 0.03;
-scene.add(key, key.target);
-const POLES = [[-5, -5], [40, -5], [85, -5], [-5, FIELD_W + 5], [40, FIELD_W + 5], [85, FIELD_W + 5]];
-for (const [px, pz] of POLES) {
-  const pole = new THREE.Group();
-  pole.add(mesh(new THREE.CylinderGeometry(0.18, 0.28, 15, 10), std(0x55595f, { metalness: 0.6, roughness: 0.5 }), 0, 7.5, 0));
-  const head = mesh(new THREE.BoxGeometry(2.6, 0.5, 1.1), new THREE.MeshStandardMaterial({ color: 0xfff4d8, emissive: 0xfff1cf, emissiveIntensity: 4 }), 0, 15.1, 0, false, false);
-  pole.add(head);
-  pole.position.set(px, 0, pz); scene.add(pole);
-  const s = new THREE.SpotLight(0xffe2b0, 260, 75, 0.62, 0.55, 1.3);
-  s.position.set(px, 15, pz); s.target.position.set(px + (40 - px) * 0.35, 0, MID_Y);
-  scene.add(s, s.target);
-}
-
-// burning barrels
-const barrels = [];
-for (const [bx, bz] of [[-3.6, -0.4], [FIELD_LEN + 3.6, FIELD_W + 0.4], [FIELD_LEN + 3.6, -0.4]]) {
-  scene.add(mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.2, 14), std(0x6b3b1d, { roughness: 0.6, metalness: 0.5 }), bx, 0.6, bz));
-  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.38, 1.1, 10), new THREE.MeshBasicMaterial({ color: 0xff9a2e }));
-  flame.position.set(bx, 1.6, bz); scene.add(flame);
-  const light = new THREE.PointLight(0xff8a2a, 30, 14, 1.6);
-  light.position.set(bx, 2.2, bz); scene.add(light);
-  barrels.push({ flame, light });
-}
-// props
-function cone(x, z) {
-  const g = new THREE.Group();
-  g.add(mesh(new THREE.BoxGeometry(0.55, 0.06, 0.55), std(0xe4572e), 0, 0.03, 0));
-  g.add(mesh(new THREE.ConeGeometry(0.22, 0.75, 14), std(0xff6a1a, { roughness: 0.5 }), 0, 0.42, 0));
-  g.add(mesh(new THREE.CylinderGeometry(0.13, 0.155, 0.1, 14), std(0xffffff), 0, 0.5, 0));
-  g.position.set(x, 0, z); scene.add(g);
-}
-for (const x of [EZ, GOAL_X]) { cone(x, -0.9); cone(x, FIELD_W + 0.9); }
-const dump = mesh(new THREE.BoxGeometry(3.2, 1.7, 1.7), std(0x1f5a3a, { roughness: 0.6, metalness: 0.3 }), -6, 0.85, 8);
-scene.add(dump, mesh(new THREE.BoxGeometry(3.3, 0.15, 1.8), std(0x163f29), -6, 1.75, 8));
-for (let i = 0; i < 3; i++) scene.add(mesh(new THREE.TorusGeometry(0.42, 0.18, 10, 18), std(0x151515), FIELD_LEN + 6, 0.18 + i * 0.36, 28).rotateX(Math.PI / 2));
-
-// crowd sitting on the walls
-const CROWD_N = 64;
-const crowdBody = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.26, 0.45, 4, 10), std(0xffffff), CROWD_N);
-const crowdHead = new THREE.InstancedMesh(new THREE.SphereGeometry(0.2, 12, 10), std(0xffffff, { roughness: 0.6 }), CROWD_N);
-const crowd = [];
-const SHIRTS = ['#e4572e', '#2a9df4', '#ffd23f', '#3bceac', '#f4f1e8', '#ee4266', '#222', '#7a5cff'];
-const SKINS = ['#8d5524', '#c68642', '#e0ac69', '#f1c27d', '#ffdbac', '#5c3a1e'];
-for (let i = 0; i < CROWD_N; i++) {
-  const top = i % 2 === 0;
-  crowd.push({ x: -4 + rnd() * 88, z: top ? -2.2 : FIELD_W + 2.2, ph: rnd() * 6, amp: 0.05 + rnd() * 0.08 });
-  crowdBody.setColorAt(i, new THREE.Color(SHIRTS[rnd() * SHIRTS.length | 0]));
-  crowdHead.setColorAt(i, new THREE.Color(SKINS[rnd() * SKINS.length | 0]));
-}
-crowdBody.castShadow = crowdHead.castShadow = true;
-scene.add(crowdBody, crowdHead);
+// ---------- venue (see venue.js): world, lighting, crowd ----------
+try { await Promise.race([document.fonts.load('64px Bungee'), new Promise(r => setTimeout(r, 2500))]); } catch (e) {}
+const venue = buildVenue(scene, THREE, { FIELD_LEN, FIELD_W, EZ, renderer, font: FONT });
 let cheer = 0;
-const tmpM = new THREE.Matrix4();
-function updateCrowd(dt) {
-  cheer = Math.max(0, cheer - dt);
-  for (let i = 0; i < CROWD_N; i++) {
-    const c = crowd[i];
-    const jump = cheer > 0 ? Math.abs(Math.sin(G.t * 9 + c.ph)) * 0.6 : Math.abs(Math.sin(G.t * 2 + c.ph)) * c.amp;
-    const y = WALL_H + 0.5 + jump;
-    tmpM.makeTranslation(c.x, y, c.z); crowdBody.setMatrixAt(i, tmpM);
-    tmpM.makeTranslation(c.x, y + 0.6, c.z); crowdHead.setMatrixAt(i, tmpM);
-  }
-  crowdBody.instanceMatrix.needsUpdate = crowdHead.instanceMatrix.needsUpdate = true;
-}
 
 // ---------- players: rigged athletes (CC0 Quaternius mannequin + mocap clips) ----------
 let ATH = null, athProgress = 0;
@@ -1364,35 +1253,20 @@ function playerModel(team, i, role) {
     if (cv.length) chest = box(cv);
   });
   const bone = n => skel.bones.find(b => b.name === n);
-  const head = bone('DEF-head'), spine = bone('DEF-spine.003') || bone('DEF-spine.002');
-  const handR = bone('DEF-hand.R'), handL = bone('DEF-hand.L');
+  const head = bone('DEF-head'), spine = bone('DEF-spine003') || bone('DEF-spine002');
+  const handR = bone('DEF-handR'), handL = bone('DEF-handL');
   // accessories, placed in rest pose (world) then re-parented onto bones
   if (headInfo) {
     const c = headInfo.getCenter(new THREE.Vector3()), s = headInfo.getSize(new THREE.Vector3());
     const r = Math.max(s.x, s.z) * 0.53;
-    const hair = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.45), std(d.hair, { roughness: 0.9 }));
-    hair.position.set(c.x, c.y + s.y * 0.06, c.z - s.z * 0.04); hair.castShadow = true;
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.02, r * 1.02, s.y * 0.13, 22, 1, true), std(T.color, { roughness: 0.5, side: THREE.DoubleSide }));
-    band.position.set(c.x, c.y + s.y * 0.12, c.z);
-    root.add(hair, band); root.updateMatrixWorld(true);
-    head.attach(hair); head.attach(band);
     const face = new THREE.Mesh(new THREE.CircleGeometry(r * 0.82, 24), new THREE.MeshStandardMaterial({ transparent: true, opacity: 0, roughness: 0.6 }));
     face.position.set(c.x + s.x * 0.5 + 0.004, c.y, c.z); face.rotation.y = Math.PI / 2;
     root.add(face); root.updateMatrixWorld(true); head.attach(face);
     MODELS_face[key] = face;
   }
-  if (chest) {
-    const c = chest.getCenter(new THREE.Vector3()), s = chest.getSize(new THREE.Vector3());
-    const numMat = new THREE.MeshBasicMaterial({ map: numberTexture(d.number, T), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
-    const back = new THREE.Mesh(new THREE.PlaneGeometry(s.z * 0.75, s.z * 0.75), numMat);
-    back.position.set(chest.min.x - 0.01, c.y, c.z); back.rotation.y = -Math.PI / 2;
-    const front = new THREE.Mesh(new THREE.PlaneGeometry(s.z * 0.45, s.z * 0.45), numMat);
-    front.position.set(chest.max.x + 0.01, c.y + s.y * 0.1, c.z); front.rotation.y = Math.PI / 2;
-    root.add(back, front); root.updateMatrixWorld(true);
-    spine.attach(back); spine.attach(front);
-  }
+  const gear = dressAthlete(THREE, { root, skeleton: skel, team: T, player: d, seed: team * 1000 + i * 31 + d.number, font: FONT, noFace: !!d.photo });
   const mixer = new THREE.AnimationMixer(inner);
-  const m = { root, tilt, inner, mixer, actions: {}, cur: null, curName: '', yaw: 0, handR, handL, mat, photoSet: false, key, pitch: 0, roll: 0 };
+  const m = { root, tilt, inner, mixer, actions: {}, cur: null, curName: '', yaw: 0, handR, handL, mat, gear, photoSet: false, key, pitch: 0, roll: 0 };
   scene.add(root);
   return (MODELS[key] = m);
 }
@@ -1478,7 +1352,7 @@ let seenTeams = 0;
 function syncScene(dt) {
   if (seenTeams !== G.teamsVersion) {
     seenTeams = G.teamsVersion;
-    for (const k in MODELS) { scene.remove(MODELS[k].root); delete MODELS[k]; }
+    for (const k in MODELS) { try { MODELS[k].gear.dispose(); } catch (e) {} scene.remove(MODELS[k].root); delete MODELS[k]; }
     for (const k in ezTexCache) delete ezTexCache[k];
     ezOffense = -1;
   }
@@ -1508,21 +1382,22 @@ function syncScene(dt) {
     } else if (b.state === 'air') {
       spin += dt * 22;
       ballG.position.set(b.x, b.z, b.y);
-      ballG.rotation.set(spin, -Math.atan2(b.ty - b.sy, b.tx - b.sx), 0);
+      ballG.rotation.set(0, -Math.atan2(b.vy, b.vx), Math.atan2(b.vz, Math.hypot(b.vx, b.vy)) ); ballG.rotateX(spin);
     } else {
-      ballG.position.set(b.x, 0.13, b.y); ballG.rotation.set(0, 0.6, 0);
+      if (b.bounce > 0 && b.vz !== undefined) {
+        b.vz -= GRAV * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
+        if (b.z <= 0.14) { b.z = 0.14; b.vz = Math.abs(b.vz) * 0.45; b.vx *= 0.6; b.vy *= 0.6; if (--b.bounce <= 0) b.vz = 0; }
+        ballG.position.set(b.x, b.z, b.y); ballG.rotation.set(G.t * 9, 0.6, G.t * 5);
+      } else { ballG.position.set(b.x, 0.13, b.y); ballG.rotation.set(0, 0.6, 0); }
     }
-  }
-  for (const br of barrels) {
-    const f = 0.85 + Math.sin(G.t * 23 + br.light.position.x) * 0.1 + Math.random() * 0.1;
-    br.flame.scale.set(1, f, 1); br.light.intensity = 26 * f;
   }
   if (G.banner && G.banner.text === 'TOUCHDOWN!' && G.banner.t < 0.05) cheer = 3;
   if (G.fxq) { for (const e of G.fxq) fx.burst(e.x, e.y, e.kind, e.opts); G.fxq.length = 0; }
   const hb = b && b.state === 'held' && G.screen === 'live' ? b.holder : null;
   fx.trail(hb ? hb.x : 0, 1.0, hb ? hb.y : 0, !!hb && G.fire[hb.team] > 0);
   fx.update(dt);
-  updateCrowd(dt);
+  cheer = Math.max(0, cheer - dt);
+  venue.update(dt, G.t, { cheer, shake: G.shake });
 }
 
 // ---------- camera ----------
@@ -1536,8 +1411,8 @@ function updateCamera3(dt) {
     wantLook.set(40, 0, MID_Y);
     k = 1 - Math.pow(0.2, dt);
   } else if (G.screen === 'playcall' || G.screen === 'presnap') {
-    wantPos.set(G.los - 22, 13, MID_Y);
-    wantLook.set(G.los - 2.5, 0.5, MID_Y);
+    wantPos.set(G.los - 22.5, 10.5, MID_Y);
+    wantLook.set(G.los - 0.5, 0.8, MID_Y);
   } else if (G.screen === 'dead' && G.celeb) {
     const c = G.celeb, a = G.deadT * 0.6 + 2.4, dir = attackDir(c.team);
     wantPos.set(c.x + Math.cos(a) * 6.5 * dir, 2.6, c.y + Math.sin(a) * 6.5);
@@ -1548,8 +1423,8 @@ function updateCamera3(dt) {
     let bx = b.x, by = b.y;
     if (b.state === 'air') { bx = (b.x + b.tx) / 2; by = (b.y + b.ty) / 2; }
     const fz = MID_Y * 0.4 + by * 0.6;
-    wantPos.set(bx - 15.5, 10, fz);
-    wantLook.set(bx + 6, 0.5, MID_Y * 0.25 + by * 0.75);
+    wantPos.set(bx - 12.5, 6.6, fz);
+    wantLook.set(bx + 7, 1.0, MID_Y * 0.25 + by * 0.75);
   }
   camPos.lerp(wantPos, k); camLook.lerp(wantLook, k);
   camera.position.copy(camPos);
