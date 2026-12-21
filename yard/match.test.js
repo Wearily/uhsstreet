@@ -484,3 +484,49 @@ test("lob receivers jump, secure the catch and land without stopping", () => {
   assert.equal(r.elevation, 0);
   assert.equal(r.secure, 0);
 });
+
+import { readLane, evade } from "./running.js";
+test("runner reads the approaching defender and respects the wall", () => {
+  const g = new Match(),
+    r = g.carrier,
+    d = g.def[1];
+  r.z = 8;
+  d.z = 11;
+  d.x = -1;
+  assert.ok(readLane(r, [d], 17, 60) > 0);
+  d.x = 1;
+  assert.ok(readLane(r, [d], 17, 60) < 0);
+  d.stun = 1;
+  assert.equal(readLane(r, [d], 17, 60), 0);
+  d.stun = 0;
+  r.x = 16;
+  d.x = 15;
+  assert.ok(readLane(r, [d], 17, 60) <= 0);
+});
+test("ball carriers on both teams spend stamina on the same move", () => {
+  const g = new Match();
+  g.action(" ");
+  g.action("q");
+  const cpu = g.def[1];
+  evade(cpu, true, 1, 17, 1);
+  assert.equal(g.user.cool, cpu.cool);
+  assert.equal(g.user.energy, cpu.energy);
+  assert.equal(g.user.move, cpu.move);
+});
+test("a missed dive needs recovery before another tackle", () => {
+  const g = new Match(lineup, () => 0.97);
+  g.attack = 1;
+  g.setup();
+  g.action(" ");
+  const d = g.user;
+  d.x = 11;
+  d.z = 9;
+  g.action(" ");
+  for (let j = 0; j < 38; j++) g.step(1 / 90);
+  assert.ok(d.recovery > 0 && d.move === 0);
+  d.x = g.carrier.x;
+  d.z = g.carrier.z + 0.65;
+  d.vx = d.vz = 0;
+  g.step(1 / 90);
+  assert.equal(g.phase, "live");
+});

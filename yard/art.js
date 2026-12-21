@@ -230,9 +230,12 @@ export function athlete(scene, a, id, away) {
       const speed = Math.hypot(p.vx, p.vz);
       layer.reset();
       const down = p.hit == null ? 0 : T.MathUtils.smoothstep(p.hit, 0.2, 1);
-      const dive =
-        p.move && !holding && !p.stun ? Math.sin((Math.PI * p.move) / 0.4) : 0;
-      const tilt = down * (p.wrapping ? 1.33 : -1.55) + dive * 0.79;
+      const dive = p.recovery
+        ? T.MathUtils.smoothstep(p.recovery, 0, 0.32)
+        : p.move && !holding && !p.stun
+          ? T.MathUtils.smoothstep(0.4 - p.move, 0, 0.35)
+          : 0;
+      const tilt = down * (p.wrapping ? 1.33 : -1.55) + dive * 1.03;
       root.rotation.x = tilt;
       root.position.set(
         0,
@@ -241,7 +244,7 @@ export function athlete(scene, a, id, away) {
         -Math.sin(tilt) * height * (dive ? 0.38 : p.wrapping ? 0.67 : 1.04),
       );
       const name =
-        p.hit != null
+        p.hit != null || dive > 0
           ? "Idle_Loop"
           : p.celebrate
             ? "Dance_Loop"

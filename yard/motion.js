@@ -158,6 +158,14 @@ export function motion(skeleton, root, height) {
     }
     if (p.stun || p.celebrate) return false;
     const drive = Math.sin((Math.PI * (p.move || 0)) / 0.4);
+    if (p.recovery) {
+      const brace = smooth(p.recovery, 0, 0.32);
+      turn(spine, 0.58 * brace, 0);
+      bend("L", 0.5 * brace);
+      bend("R", 0.24 * brace);
+      for (const s of [-1, 1]) arm(s, 0.29 * s, 0.91, 0.35);
+      return true;
+    }
     if (p.move && !holding) {
       turn(spine, 0.46 * drive, 0);
       for (const s of [-1, 1]) arm(s, s * 0.23, 1.05, 0.57);
@@ -168,7 +176,7 @@ export function motion(skeleton, root, height) {
       turn(
         spine,
         drive * (p.truck ? 0.46 : 0.18),
-        drive * (p.truck ? -0.32 : 0.35),
+        drive * (p.truck ? -0.32 : -Math.sign(p.vx) * 0.35),
       );
       turn(head, -0.12 * drive, 0.1 * Math.sin(t * 2));
       arm(-1, -0.286, 1.17 + pump - 0.14 * drive, 0.32);

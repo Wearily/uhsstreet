@@ -49,3 +49,5 @@ The generic head in **head.json** was cropped and rescaled from the [MakeHuman b
 Receivers keep working after their initial routes. They look for space between defenders, come back toward a scrambling passer and clear lanes for one another. The safety shades repeated targets. On a throw, defenders need time to read the ball and enough speed to close the distance. A receiver can shield the ball from a trailing defender.
 
 **motion.js** layers two-handed ball handling and coordinated tackle poses on the animated rig. Up to two approaching defenders can join the primary tackler. The group shares momentum based on each player's weight and velocity.
+
+In the open field, CPU runners compare paths against defenders' projected movement and the sideline. They can spend stamina to juke or lower a shoulder. A missed diving tackle leaves the defender recovering for 0.32 seconds. Switch to a teammate with E to keep pursuing.

@@ -1,3 +1,4 @@
+import { readLane, evade } from "./running.js";
 import { assignment, readBall, contest } from "./coverage.js";
 import { BASE_STARS } from "./ratings.js";
 import players from "./players.json" with { type: "json" };
@@ -141,6 +142,9 @@ export class Match {
         wall: 0,
         stun: 0,
         move: 0,
+        recovery: 0,
+        nextRead: 0,
+        heading: 0,
         throwing: 0,
         secure: 0,
         elevation: 0,
@@ -247,7 +251,8 @@ export class Match {
     const f = this.flight;
     if (f && k === " " && !f.lateral) {
       // One attempt per throw. An early input leaves the normal catch in play.
-      if (f.attempt || this.user.stun) return;
+      if (f.attempt || this.user.stun || this.user.recovery || this.user.move)
+        return;
       const p = this.attack ? this.user : f.target;
       f.attempt = p;
       if (f.duration - f.age <= CATCH_WINDOW) {
@@ -261,12 +266,12 @@ export class Match {
     if (this.exchange && !this.attack) return;
     if (this.attack && k === "b") this.startBlitz();
     if (this.attack && k === "e") {
-      let options = this.def.filter((d) => d !== p && !d.stun);
+      let options = this.def.filter((d) => d !== p && !d.stun && !d.recovery);
       if (options.length)
         this.user = nearest(options, this.flight?.target || this.carrier);
       return;
     }
-    if (p.stun || (this.flight && !this.attack)) return;
+    if (p.stun || p.recovery || (this.flight && !this.attack)) return;
     if (!this.attack && "1234".includes(k) && !this.exchange)
       this.pass(+k, lob);
     if (k === "f" && this.heat >= 100) {
@@ -275,24 +280,19 @@ export class Match {
       this.message("Overdrive");
     }
     if (!p.cool && p.energy > 0.18 && (k === " " || k === "q")) {
-      p.move = 0.4;
-      p.cool = 1.1;
-      p.energy -= 0.18;
-      p.truck = k === "q";
       if (this.attack) {
-        let c = this.flight?.target || this.carrier,
-          s = 12 / Math.max(0.1, distance(c, p));
+        p.move = 0.4;
+        p.cool = 1.1;
+        p.energy -= 0.18;
+        p.truck = false;
+        const c = this.flight?.target || this.carrier;
+        const s = 12 / Math.max(0.1, distance(c, p));
         p.vx = (c.x - p.x) * s;
         p.vz = (c.z - p.z) * s;
-      } else if (!p.truck && Math.abs(p.x) > EDGE - 1.4) {
-        p.wall = 0.4;
-        p.vx = -Math.sign(p.x) * 8;
-        p.vz = 8;
-        this.message("Wall cut");
-      } else if (!p.truck) {
-        p.vx =
-          (this.axis || (p.x > 0 ? -1 : 1)) * (6 + p.agility) * handling(p);
-      } else p.vz += 4 * handling(p);
+      } else {
+        evade(p, k === "q", this.axis, EDGE, handling(p));
+        if (p.wall) this.message("Wall cut");
+      }
     }
   }
   message(t) {
@@ -425,6 +425,7 @@ export class Match {
     this.timer = 2.2;
     for (let p of this.all) {
       p.throwing = 0;
+      p.recovery = 0;
       p.secure = 0;
       p.move = 0;
       p.wall = 0;
@@ -524,7 +525,9 @@ export class Match {
       }
     }
     for (let p of this.all) {
+      const diving = p.team !== this.attack && p.move > 0;
       for (let key of [
+        "recovery",
         "secure",
         "wall",
         "cool",
@@ -534,6 +537,7 @@ export class Match {
         "boost",
       ])
         p[key] = Math.max(0, p[key] - dt);
+      if (diving && !p.move && !p.stun) p.recovery = 0.32;
       let tx = p.x,
         tz = p.z,
         run = false,
@@ -590,19 +594,38 @@ export class Match {
               distance(nearest(this.def, c), c) < 3)) &&
           !f
         ) {
-          let d = nearest(
-            this.def.filter((a) => a.z >= p.z - 1).length
-              ? this.def.filter((a) => a.z >= p.z - 1)
-              : this.def,
-            p,
-          );
-          tx = clamp(
-            p.x + (distance(p, d) < 5 ? (d.x > p.x ? -3 : 3) : 0),
-            1 - EDGE,
-            EDGE - 1,
-          );
-          if (this.handoff && p.z < this.spot + 1) tx = lanes[this.runType];
-          tz += 4;
+          if (this.handoff && p.z < this.spot + 1) {
+            tx = lanes[this.runType];
+            tz += 4;
+          } else {
+            if (this.time >= p.nextRead && !p.move) {
+              p.heading = readLane(p, this.def, EDGE, LENGTH);
+              p.nextRead = this.time + 0.32 - 0.026 * p.awareness;
+              const d = nearest(this.def, p);
+              if (
+                !p.cool &&
+                !p.secure &&
+                p.energy > 0.18 &&
+                !d.stun &&
+                d.z >= p.z &&
+                distance(p, d) < 2.75 &&
+                this.random() < 0.24 + 0.07 * p.awareness
+              ) {
+                const truck =
+                  p.weight + 6 * p.balance > d.weight + 6 * d.tackle &&
+                  Math.abs(p.heading) < 0.65;
+                evade(
+                  p,
+                  truck,
+                  Math.sign(p.heading) || Math.sign(p.x - d.x),
+                  EDGE,
+                  handling(p),
+                );
+              }
+            }
+            tx += 4 * Math.sin(p.heading);
+            tz += 4 * Math.cos(p.heading);
+          }
           run = true;
         } else if (!f && this.time > 2 && (this.blitz || !this.house)) {
           tz += 2;
@@ -703,7 +726,10 @@ export class Match {
         0,
         1,
       );
-      steer(p, tx, tz, rate, dt);
+      if (p.recovery) {
+        p.vx *= Math.exp(-dt * 12);
+        p.vz *= Math.exp(-dt * 12);
+      } else steer(p, tx, tz, rate, dt);
       p.x = clamp(p.x + p.vx * dt, -EDGE, EDGE);
       p.z = clamp(p.z + p.vz * dt, -4, LENGTH + END - 1);
     }
@@ -785,6 +811,7 @@ export class Match {
         for (const d of this.def) {
           if (
             d.stun ||
+            d.recovery ||
             f.age < 0.32 - 0.022 * d.awareness ||
             f.challenged.has(d) ||
             distance(d, ball) > (d.swatting ? 1.04 : 0.78) * reach(d) ||
@@ -811,7 +838,9 @@ export class Match {
       if (f.age >= f.duration) {
         let landing = { x: f.tx, z: f.tz },
           r = f.target,
-          eligible = this.def.filter((p) => !p.stun && !f.challenged.has(p)),
+          eligible = this.def.filter(
+            (p) => !p.stun && !p.recovery && !f.challenged.has(p),
+          ),
           d = eligible.length ? nearest(eligible, landing) : null;
         const timed = f.timed === r;
         const swat =
@@ -885,6 +914,7 @@ export class Match {
       .filter(
         (d) =>
           !d.stun &&
+          !d.recovery &&
           !screened(d) &&
           distance(c, d) <= (d.move ? 1.65 : 1.14) * reach(d),
       )
@@ -895,7 +925,7 @@ export class Match {
       // runner. Resolve the contact once, rather than rerolling per defender.
       const helpers = this.def
         .filter((h) => {
-          if (h === d || h.stun || screened(h)) return false;
+          if (h === d || h.stun || h.recovery || screened(h)) return false;
           const closing =
             ((h.x - c.x) * (c.vx - h.vx) + (h.z - c.z) * (c.vz - h.vz)) /
             Math.max(0.01, distance(h, c));

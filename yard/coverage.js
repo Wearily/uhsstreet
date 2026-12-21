@@ -45,7 +45,7 @@ export function readBall(d, f) {
   const travel = (f.tx - f.x) * (d.x - f.x) + (f.tz - f.z) * (d.z - f.z);
   const tracking = d.slot === f.target.slot || d.slot === 0;
   const delay = 0.49 - 0.044 * d.awareness + (tracking ? 0 : 0.11);
-  if (f.age < delay || travel < 0 || d.stun) return false;
+  if (f.age < delay || travel < 0 || d.stun || d.recovery) return false;
   // The defender has to plant if moving away from the catch point.
   const away =
     ((d.x - f.tx) * d.vx + (d.z - f.tz) * d.vz) / Math.max(range, 0.1);
