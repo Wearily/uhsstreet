@@ -120,3 +120,47 @@ export function improvise(g, p) {
   }
   p.readAt = g.time + 1.65 - 0.1 * p.route + g.random() * 0.46;
 }
+
+// The slot defines the original alignment, even after the player starts moving.
+export const adjustments = [
+  "Base",
+  "Go",
+  "Slant",
+  "Out",
+  "Post",
+  "Drag",
+  "Comeback",
+];
+export function hotRoute(slot, id) {
+  const x = [0, -12, 12, -3, 0][slot],
+    s = x > 0 ? 1 : -1;
+  switch (id) {
+    case 1:
+      return [[x, 37]];
+    case 2:
+      return [
+        [x, 2],
+        [x - 11 * s, 11],
+      ];
+    case 3:
+      return [
+        [x, 6],
+        [16 * s, 6],
+      ];
+    case 4:
+      return [
+        [x, 10],
+        [-s * 3, 28],
+      ];
+    case 5:
+      return [
+        [x, 3],
+        [-14 * s, 4],
+      ];
+    case 6:
+      return [
+        [x, 13],
+        [x - 3 * s, 8],
+      ];
+  }
+}

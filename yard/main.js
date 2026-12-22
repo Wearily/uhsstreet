@@ -1,5 +1,6 @@
+import { colors, routeMark, landingMark } from "./fieldmarks.js";
 import { gameKey, wantsLob, roles } from "./controls.js";
-import { runs, lanes } from "./playbook.js";
+import { runs, lanes, adjustments } from "./playbook.js";
 import { stars, overall } from "./ratings.js";
 import { trackPlay } from "./camera.js";
 import { wall } from "./surfaces.js";
@@ -184,7 +185,7 @@ function help(paused = false) {
     (house
       ? "Four downs to score from your zero after a score. No safeties. R cycles Dive, Counter, Sweep and Pitch. One per drive. L picks Pitch. P cycles pass pages. The back can throw before crossing the line. Only a blitz frees the QB to run."
       : "Gain 10 yards in four downs. Safeties score 2.") +
-    "</p><p><b>1 / 2 / 3</b> &nbsp; Pick a play. 4 toggles a center route before the snap<br><b>Space</b> &nbsp; Snap or skip result<br><b>WASD / Arrows</b> &nbsp; Move &nbsp; <b>Shift</b> &nbsp; Sprint</p><p><b>Offense</b> &nbsp; Throw to WR (1 or 2), RB (3) or released center (4) before crossing the blue line. Hold Shift while pressing a receiver number to lob, or tap V then the number. Tap Space as the ring turns gold to catch or swat. Space to juke or spring off a wall, Q to truck.</p><p><b>Defense</b> &nbsp; 4 sets line depth. B sends the lineman at any time. Crossing the line also starts a blitz. E switches defenders. Aim with WASD or arrows and press Space to dive.</p><p><b>C</b> &nbsp; Auto or wide camera &nbsp; <b>Esc</b> &nbsp; Pause</p>" +
+    "</p><p><b>1 / 2 / 3</b> &nbsp; Pick a play. 4 toggles a center route before the snap. H opens hot routes. Tap 1–4 to cycle each route, then H to finish<br><b>Space</b> &nbsp; Snap or skip result<br><b>WASD / Arrows</b> &nbsp; Move &nbsp; <b>Shift</b> &nbsp; Sprint</p><p><b>Offense</b> &nbsp; Throw to WR (1 or 2), RB (3) or released center (4) before crossing the blue line. Hold Shift while pressing a receiver number to lob, or tap V then the number. Tap Space as the ring turns gold to catch or swat. Space to juke or spring off a wall, Q to truck.</p><p><b>Defense</b> &nbsp; 4 sets line depth. B sends the lineman at any time. Crossing the line also starts a blitz. E switches defenders. Aim with WASD or arrows and press Space to dive.</p><p><b>C</b> &nbsp; Auto or wide camera &nbsp; <b>Esc</b> &nbsp; Pause</p>" +
     button(paused ? "Resume" : "Back", "back", "primary") +
     (paused ? button("Quit match", "quit") : "") +
     "</div>";
@@ -311,6 +312,8 @@ function hud() {
   const lobReady = lobArmed || keys.has("shift");
   let key = [
     lobReady,
+    g.editRoutes,
+    ...g.routes,
     g.phase,
     g.note,
     g.call,
@@ -379,6 +382,9 @@ function hud() {
               g.release ? "chosen" : "",
             )
           : "") +
+        (!g.attack && !g.exchange
+          ? button("H Routes", "keyh", g.routes.some(Boolean) ? "chosen" : "")
+          : "") +
         (!g.attack && house && !g.runUsed
           ? button(
               g.runType < 0 ? "R Runs" : "R " + runs[g.runType],
@@ -388,7 +394,7 @@ function hud() {
           : "") +
         button("[Space] Snap", "key ")
       : g.phase === "dead"
-        ? "Space • Next play"
+        ? (g.result ? g.result + "   /   " : "") + "Space • Next play"
         : g.flight && !g.flight.lateral
           ? g.flight.attempt
             ? g.flight.timed
@@ -418,6 +424,27 @@ function hud() {
                       ? "QB behind line"
                       : "Scramble open")
                 : "Space Juke &nbsp; Q Truck &nbsp; Shift Sprint";
+    if (ready && g.editRoutes) {
+      info =
+        button("H Done", "keyh", "chosen") +
+        g.off
+          .slice(1)
+          .map((r) =>
+            button(
+              r.slot +
+                " " +
+                roles[r.slot] +
+                " · " +
+                (r.slot === 4 && !g.release
+                  ? "Block"
+                  : adjustments[g.routes[r.slot]]),
+              "key" + r.slot,
+              g.routes[r.slot] ? "chosen" : "",
+            ),
+          )
+          .join("") +
+        button("[Space] Snap", "key ");
+    }
     ui.innerHTML =
       `<section id="score"><div class="side crew ${g.attack ? "" : "possession"}">Crew <strong>${g.score[0]}</strong></div>
       <div class="down"><small>${g.attack ? "DEFENSE" : "OFFENSE"}  /  TO 21</small><div>${["", "1st", "2nd", "3rd", "4th"][g.down]} & ${house ? Math.ceil(LENGTH - g.spot) + " YD" : g.marker === LENGTH ? "Goal" : Math.ceil(g.marker - g.spot)}</div></div>
@@ -471,18 +498,8 @@ const scrimmage = line(0x32cfff),
 scene.add(ring);
 ring.rotation.x = -Math.PI / 2;
 const point = new T.Vector3();
-const routes = Array.from({ length: 4 }, () => {
-  let line = new T.Line(
-    new T.BufferGeometry(),
-    new T.LineDashedMaterial({
-      color: 0xffc038,
-      dashSize: 0.52,
-      gapSize: 0.25,
-    }),
-  );
-  scene.add(line);
-  return line;
-});
+const routes = colors.map((color) => routeMark(scene, color));
+const landing = landingMark(scene);
 function preview(g) {
   for (let [i, line] of routes.entries()) {
     line.visible =
@@ -510,14 +527,7 @@ function preview(g) {
         [lane, g.spot + 9],
       );
     } else points.push(...g.path(p));
-    if (line.geometry.getAttribute("position")?.count !== points.length) {
-      line.geometry.dispose();
-      line.geometry = new T.BufferGeometry();
-    }
-    line.geometry.setFromPoints(
-      points.map(([x, z]) => new T.Vector3(x, 0.03, Math.min(z, LENGTH + 2))),
-    );
-    line.computeLineDistances();
+    line.trace(points.map(([x, z]) => [x, Math.min(z, LENGTH + 2)]));
   }
 }
 function follow(m) {
@@ -533,6 +543,7 @@ function showLabel(p, content, index) {
   if (content.includes(" • ")) {
     const icon = document.createElement("i");
     icon.textContent = p.slot;
+    icon.style.background = colors[p.slot - 1];
     tag.replaceChildren(icon, roles[p.slot] + " • " + p.name);
   }
   point
@@ -544,6 +555,7 @@ function showLabel(p, content, index) {
 function draw(dt) {
   cache.forEach((m) => (m.root.visible = false));
   preview(game);
+  landing.update(mode === "play" && game?.flight, CATCH_WINDOW);
   let playing = mode === "play" || mode === "pause";
   scrimmage.visible = marker.visible = ring.visible = playing;
   fill.visible = mode === "teams";

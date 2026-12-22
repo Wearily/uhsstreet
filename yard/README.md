@@ -13,6 +13,7 @@ On the title screen, use Up and Down to choose a mode, Left and Right to preview
 | Key | Action |
 | --- | --- |
 | 1 / 2 / 3 | Choose a play before the snap, then pass to that receiver before crossing the blue line |
+| H | Before a pass play, open hot routes. Tap 1–4 to cycle Go, Slant, Out, Post, Drag or Comeback, then back to the original route or center block. Press H to close or Space to snap. |
 | 4 | Toggle center block or route before the snap. Throw to the released center during play |
 | Shift + receiver or tap V then receiver | Lob over underneath coverage. A normal press throws a faster pass |
 | Space during a pass | Tap once as the ring turns gold for extra catch reach or a defensive swat. Early taps leave the automatic catch active. |

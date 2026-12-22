@@ -16,7 +16,14 @@ export const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const nearest = (list, p) =>
   list.reduce((a, b) => (distance(a, p) < distance(b, p) ? a : b));
-import { calls, pattern, lanes, improvise } from "./playbook.js";
+import {
+  calls,
+  pattern,
+  lanes,
+  improvise,
+  hotRoute,
+  adjustments,
+} from "./playbook.js";
 export { calls };
 // Arcade calibration in yards. Equal skill still leaves different handling:
 // taller athletes can extend farther, lighter athletes redirect sooner.
@@ -177,6 +184,8 @@ export class Match {
     this.user = this.attack ? this.def[this.call === 1 ? 0 : 3] : this.carrier;
     this.time = 0;
     this.phase = "ready";
+    this.editRoutes = false;
+    this.routes = [0, 0, 0, 0, 0];
     this.loose = null;
     this.flight = null;
     this.passed = false;
@@ -188,6 +197,26 @@ export class Match {
       return;
     }
     if (this.phase === "ready") {
+      if (!this.attack && !this.exchange && k === "h") {
+        this.editRoutes = !this.editRoutes;
+        return;
+      }
+      if (this.editRoutes && /^[1-4]$/.test(k)) {
+        if (k === "4") {
+          this.release =
+            !this.release || this.routes[4] !== adjustments.length - 1;
+        }
+        this.routes[+k] = (this.routes[+k] + 1) % adjustments.length;
+        return;
+      }
+      if (k === " ") this.editRoutes = false;
+      if (
+        /^[123p]$/.test(k) ||
+        (this.house && !this.runUsed && /^[rl]$/.test(k))
+      ) {
+        this.editRoutes = false;
+        this.routes.fill(0);
+      }
       if (this.attack && k === "4") {
         this.drop = !this.drop;
         this.def[4].z = Math.min(
@@ -211,8 +240,10 @@ export class Match {
         this.pitch = this.runType === 3;
         this.handoff = !this.pitch;
       }
-      if (!this.attack && k === "4" && !this.exchange)
+      if (!this.attack && k === "4" && !this.exchange) {
         this.release = !this.release;
+        this.routes[4] = 0;
+      }
       if ("123".includes(k)) {
         this.runType = -1;
         this.pitch = this.handoff = false;
@@ -338,9 +369,9 @@ export class Match {
       .filter((p) => p !== this.carrier);
   }
   path(p) {
-    const route = pattern(
-      this.attack ? this.cpuCall : this.page * 3 + this.call,
-      p.slot,
+    const route = (
+      hotRoute(p.slot, this.routes[p.slot]) ??
+      pattern(this.attack ? this.cpuCall : this.page * 3 + this.call, p.slot)
     ).map(([x, z]) => [x, Math.min(LENGTH + 2, z + this.spot)]);
     if (this.attack && this.down === 4 && p.slot <= 3) {
       const end = route.at(-1);
@@ -368,7 +399,10 @@ export class Match {
     const path = this.path(p);
     if (path.length === 1) return path[0];
     const stem = path[0],
-      steps = p.slot === 3 ? 9 : stem[1] - this.spot;
+      steps =
+        p.slot === 3 && !this.routes[3]
+          ? 9
+          : stem[1] - this.spot + (p.slot === 3 ? 2 : 0);
     return time < steps / pace(p) / routeRate(p) + 0.09 ? stem : path[1];
   }
   // Integrate the same route and acceleration used on the field, including
@@ -496,6 +530,16 @@ export class Match {
       p.contactYaw = null;
     }
     if (this.house) z = Math.max(0, z);
+    const gain = Math.round(Math.min(LENGTH, z) - this.spot);
+    this.result =
+      label === "Picked off"
+        ? "INT · " + this.carrier.name
+        : this.tacklers.length
+          ? (gain > 0 ? "+" : "") +
+            gain +
+            " yd · Stop by " +
+            this.tacklers.map((d) => d.name).join(" & ")
+          : "";
     if (z >= LENGTH || (!this.house && z <= 0)) {
       let td = z >= LENGTH;
       this.score[td ? this.attack : 1 - this.attack] += td ? 7 : 2;
