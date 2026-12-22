@@ -184,7 +184,7 @@ function help(paused = false) {
     (house
       ? "Four downs to score from your zero after a score. No safeties. R cycles Dive, Counter, Sweep and Pitch. One per drive. L picks Pitch. P cycles pass pages. The back can throw before crossing the line. Only a blitz frees the QB to run."
       : "Gain 10 yards in four downs. Safeties score 2.") +
-    "</p><p><b>1 / 2 / 3</b> &nbsp; Pick a play. 4 toggles a center route before the snap<br><b>Space</b> &nbsp; Snap or skip result<br><b>WASD / Arrows</b> &nbsp; Move &nbsp; <b>Shift</b> &nbsp; Sprint</p><p><b>Offense</b> &nbsp; Throw to WR (1 or 2), RB (3) or released center (4) before crossing the blue line. Hold Shift while pressing a receiver number to lob, or tap V then the number. Tap Space as the ring turns gold to catch or swat. Space to juke or spring off a wall, Q to truck.</p><p><b>Defense</b> &nbsp; 4 sets line depth. B sends the lineman at any time. Crossing the line also starts a blitz. E switches defenders. Space dives.</p><p><b>F</b> &nbsp; Spend full heat for a speed and contact boost. &nbsp; <b>C</b> &nbsp; Auto or wide camera &nbsp; <b>Esc</b> &nbsp; Pause</p>" +
+    "</p><p><b>1 / 2 / 3</b> &nbsp; Pick a play. 4 toggles a center route before the snap<br><b>Space</b> &nbsp; Snap or skip result<br><b>WASD / Arrows</b> &nbsp; Move &nbsp; <b>Shift</b> &nbsp; Sprint</p><p><b>Offense</b> &nbsp; Throw to WR (1 or 2), RB (3) or released center (4) before crossing the blue line. Hold Shift while pressing a receiver number to lob, or tap V then the number. Tap Space as the ring turns gold to catch or swat. Space to juke or spring off a wall, Q to truck.</p><p><b>Defense</b> &nbsp; 4 sets line depth. B sends the lineman at any time. Crossing the line also starts a blitz. E switches defenders. Aim with WASD or arrows and press Space to dive.</p><p><b>C</b> &nbsp; Auto or wide camera &nbsp; <b>Esc</b> &nbsp; Pause</p>" +
     button(paused ? "Resume" : "Back", "back", "primary") +
     (paused ? button("Quit match", "quit") : "") +
     "</div>";
@@ -243,6 +243,14 @@ ui.onclick = (e) => {
   if (id.startsWith("key")) game.action(id.slice(3), e.shiftKey);
   e.target.closest("button")?.blur();
 };
+function movement() {
+  const side = game.attack ? -1 : 1;
+  const axis = (a, b) => Number(keys.has(a) || keys.has(b));
+  return {
+    x: side * (axis("a", "arrowleft") - axis("d", "arrowright")),
+    z: side * (axis("w", "arrowup") - axis("s", "arrowdown")),
+  };
+}
 onkeydown = (e) => {
   let k = gameKey(e);
   if (e.repeat) return;
@@ -279,7 +287,7 @@ onkeydown = (e) => {
         if (game.flight.lob) beep(560, 0.09);
       } else if (k === "4" && !game.release) game.message("Center blocking");
       else game.message("Pass unavailable");
-    } else game.action(k, e.shiftKey);
+    } else game.action(k, e.shiftKey, movement());
     if (k === " ") beep(180);
   } else if (mode === "home" && (k === "enter" || k === " ")) {
     e.preventDefault();
@@ -418,12 +426,11 @@ function hud() {
       info +
       '</div><div id="meter">' +
       p.name +
-      '<meter id="gas" max="1"></meter><b>Heat [F]</b><meter id="heat" max="100"></meter></div>' +
+      '<meter id="gas" max="1"></meter></div>' +
       (g.note ? '<div id="banner" class="callout">' + g.note + "</div>" : "");
   }
   if ($("#gas")) {
     $("#gas").value = p.energy;
-    $("#heat").value = g.heat;
   }
 }
 await Promise.all(
@@ -747,12 +754,9 @@ function frame(now) {
   if (mode !== "pause") clock += dt;
   if (mode === "play") {
     elapsed += dt;
-    let axis = (a, b) => Number(keys.has(a) || keys.has(b));
-    let x = axis("a", "arrowleft") - axis("d", "arrowright"),
-      z = axis("w", "arrowup") - axis("s", "arrowdown");
+    const { x, z } = movement();
     while (elapsed >= 1 / 90) {
-      let side = game.attack ? -1 : 1;
-      game.step(1 / 90, x * side, z * side, keys.has("shift"));
+      game.step(1 / 90, x, z, keys.has("shift"));
       elapsed -= 1 / 90;
     }
   }

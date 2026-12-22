@@ -630,3 +630,33 @@ test("an immediate free rush leaves time to release a quick pass", () => {
   for (let i = 0; i < 12; i++) g.step(1 / 90);
   assert.ok(g.flight?.age > 0.11);
 });
+
+test("W and Space commit straight ahead without locking onto an offset quarterback", () => {
+  const g = new Match(lineup, () => 0.97);
+  g.attack = 1;
+  g.setup();
+  g.action(" ");
+  const d = g.user;
+  g.release = true; // Keep the center from redirecting the dive with a block.
+  Object.assign(d, { x: 2, z: g.carrier.z + 3 });
+  g.action(" ", false, { x: 0, z: -1 });
+  assert.equal(d.vx, 0);
+  const z = d.z;
+  for (let i = 0; i < 38; i++) g.step(1 / 90, -1, 0);
+  assert.equal(g.phase, "live");
+  assert.ok(d.recovery > 0);
+  assert.ok(Math.abs(d.x - 2) < 0.05);
+  assert.ok(z - d.z > 0 && z - d.z < 1.25);
+});
+test("a running dive carries forward momentum and rewards lining up a hit", () => {
+  const g = new Match(lineup, () => 0.97);
+  g.attack = 1;
+  g.setup();
+  g.action(" ");
+  const d = g.user;
+  Object.assign(d, { x: 0, z: g.carrier.z + 2.6, vz: -7 });
+  g.action(" ", false, { x: 0, z: -1 });
+  for (let i = 0; i < 36 && g.phase === "live"; i++) g.step(1 / 90);
+  assert.equal(g.note, "Sack");
+  assert.equal(g.tackler, d);
+});

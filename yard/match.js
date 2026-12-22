@@ -38,8 +38,7 @@ export function contact(c, d) {
 const routeRate = (p) => 0.75 + p.route * 0.045;
 function steer(p, tx, tz, rate, dt) {
   const speed =
-    (pace(p) * rate * (p.boost ? 1.34 : 1)) /
-    Math.max(0.7, Math.hypot(tx - p.x, tz - p.z));
+    (pace(p) * rate) / Math.max(0.7, Math.hypot(tx - p.x, tz - p.z));
   const dx = (tx - p.x) * speed - p.vx,
     dz = (tz - p.z) * speed - p.vz;
   const blend = Math.min(
@@ -96,7 +95,6 @@ export class Match {
       slot: i % 5,
     }));
     this.score = [0, 0];
-    this.heat = 0;
     this.attack = 0;
     this.house = house;
     this.runUsed = false;
@@ -154,7 +152,6 @@ export class Match {
         elevation: 0,
         verticalSpeed: 0,
         swatting: false,
-        boost: 0,
         energy: 1,
         cool: 0,
         playingBall: false,
@@ -169,6 +166,7 @@ export class Match {
     this.pressureAt = null;
     this.blitzAt = Infinity;
     this.axis = 0;
+    this.forward = 0;
     if (!this.house) this.off[0].z = Math.max(0.25, this.spot - 3);
     if (!this.house) this.off[3].z = Math.max(0.5, this.spot - 2);
     this.crossed = false;
@@ -181,7 +179,7 @@ export class Match {
     this.passed = false;
     this.note = "";
   }
-  action(k, lob = false) {
+  action(k, lob = false, direction) {
     if (this.phase === "dead" && k === " ") {
       this.setup();
       return;
@@ -281,21 +279,26 @@ export class Match {
     if (p.stun || p.recovery || (this.flight && !this.attack)) return;
     if (!this.attack && "1234".includes(k) && !this.exchange)
       this.pass(+k, lob);
-    if (k === "f" && this.heat >= 100) {
-      p.boost = 2;
-      this.heat = 0;
-      this.message("Overdrive");
-    }
     if (!p.cool && p.energy > 0.18 && (k === " " || k === "q")) {
       if (this.attack) {
         p.move = 0.4;
         p.cool = 1.1;
         p.energy -= 0.18;
         p.truck = false;
-        const c = this.flight?.target || this.carrier;
-        const s = 12 / Math.max(0.1, distance(c, p));
-        p.vx = (c.x - p.x) * s;
-        p.vz = (c.z - p.z) * s;
+        // Commit to the input direction. Only momentum along that line
+        // adds range, so reversing or diving from rest gives a short reach.
+        let { x, z } = direction ?? { x: this.axis, z: this.forward };
+        if (!x && !z) {
+          const moving = Math.hypot(p.vx, p.vz) > 0.5;
+          x = moving ? p.vx : 0;
+          z = moving ? p.vz : -1;
+        }
+        const len = Math.hypot(x, z);
+        x /= len;
+        z /= len;
+        const speed = 4.2 + 0.5 * clamp(x * p.vx + z * p.vz, 0, 8);
+        p.vx = x * speed;
+        p.vz = z * speed;
       } else {
         evade(p, k === "q", this.axis, EDGE, handling(p));
         if (p.wall) this.message("Wall cut");
@@ -534,6 +537,7 @@ export class Match {
     if (this.phase !== "live") return;
     this.time += dt;
     this.axis = x;
+    this.forward = z;
     if (this.until < this.time) this.note = "";
     let c = this.carrier,
       f = this.flight;
@@ -599,7 +603,6 @@ export class Match {
         "move",
         "stun",
         "throwing",
-        "boost",
       ])
         p[key] = Math.max(0, p[key] - dt);
       if (diving && !p.move && !p.stun) p.recovery = 0.32;
@@ -800,7 +803,10 @@ export class Match {
         0,
         1,
       );
-      if (p.recovery) {
+      if (diving && p.move) {
+        p.vx *= Math.exp(-dt * 2.7);
+        p.vz *= Math.exp(-dt * 2.7);
+      } else if (p.recovery) {
         p.vx *= Math.exp(-dt * 12);
         p.vz *= Math.exp(-dt * 12);
       } else steer(p, tx, tz, rate, dt);
@@ -924,7 +930,6 @@ export class Match {
         this.flight = null;
         if (bat > 0 && this.random() < bat * (0.68 + 0.05 * swat.awareness)) {
           this.loose = ballAt(f);
-          this.heat = Math.min(100, this.heat + 18);
           this.end("Swatted");
           return;
         }
@@ -953,7 +958,6 @@ export class Match {
         }
         if (!this.attack) {
           this.user = r;
-          this.heat = Math.min(100, this.heat + (timed ? 28 : 20));
         }
         if (r.z > this.spot) this.crossed = true;
         this.message(
@@ -991,7 +995,11 @@ export class Match {
           !d.stun &&
           !d.recovery &&
           !screened(d) &&
-          distance(c, d) <= (d.move ? 1.65 : 1.14) * reach(d),
+          distance(c, d) <= (d.move ? 1.28 : 1.14) * reach(d) &&
+          (!d.move ||
+            distance(c, d) < 0.55 ||
+            (c.x - d.x) * d.vx + (c.z - d.z) * d.vz >
+              0.6 * distance(c, d) * Math.hypot(d.vx, d.vz)),
       )
       .sort((a, b) => distance(a, c) - distance(b, c));
     if (contacts.length) {
@@ -1015,9 +1023,7 @@ export class Match {
       let power =
         contact(c, d) +
         (c.weight - d.weight) / 300 +
-        (c.balance - d.tackle) * 0.052 +
-        (c.boost ? 0.6 : 0) -
-        (d.boost ? 0.6 : 0);
+        (c.balance - d.tackle) * 0.052;
       const drive =
         0.12 -
         helpers.reduce(
@@ -1052,7 +1058,6 @@ export class Match {
         c.vx -= (nx * impulse) / c.weight;
         c.vz -= (nz * impulse) / c.weight;
         this.message("Broken tackle");
-        if (!this.attack) this.heat = Math.min(100, this.heat + 35);
       } else {
         this.flight = null;
         this.tacklers = [d, ...helpers];
@@ -1071,7 +1076,6 @@ export class Match {
         d.stun = 0.4;
         this.tackler = d;
         this.collision = tackle(pile, EDGE, LENGTH);
-        this.heat = Math.min(100, this.heat + (d === this.user ? 35 : 8));
         this.end(
           helpers.length
             ? "Gang tackle"
