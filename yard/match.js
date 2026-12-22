@@ -316,6 +316,7 @@ export class Match {
     )
       return;
     this.blitz = true;
+    this.rushStart = this.time;
     this.message(this.attack ? "Blitz" : "Blitz • Scramble open");
   }
   get exchange() {
@@ -547,23 +548,23 @@ export class Match {
       this.pass(3);
       f = this.flight;
     }
-    // A late rusher cannot trigger an immediate throw. Recognition starts
-    // when pressure reaches the pocket, even if the normal read is due.
+    // A QB looking short sees the free rusher sooner. A deep read
+    // takes longer to abandon. Keep the original read available either way.
     const pressure =
       this.attack &&
       this.blitz &&
       !f &&
-      this.def.some((d) => !d.stun && !d.recovery && distance(d, c) < 2.95);
+      this.def.some((d) => !d.stun && !d.recovery && distance(d, c) < 3.15);
     if (!pressure) this.pressureAt = null;
     else if (this.pressureAt === null) this.pressureAt = this.time;
     const hot =
       pressure &&
-      this.time - this.pressureAt >= 0.21 + 0.03 * (BASE_STARS - c.awareness);
+      this.time - this.pressureAt >=
+        (this.deepRead ? 0.26 : 0.13) + 0.025 * (BASE_STARS - c.awareness);
     if (
       this.attack &&
       !this.handoff &&
       !f &&
-      (!pressure || hot) &&
       !c.move &&
       this.time >= this.nextScan &&
       !this.crossed &&
@@ -762,8 +763,17 @@ export class Match {
             clamp(distance(p, c) / 11, 0.04, 0.68) * (0.46 + 0.1 * p.awareness);
           tx = clamp(c.x + c.vx * lead, -EDGE, EDGE);
           tz = c.z + c.vz * lead;
-          run = true;
-          rate = 1.06;
+          // Build speed off the line before chasing at full pace.
+          // Leave scrambles past the line and open-field pursuit alone.
+          const rush =
+            this.blitz &&
+            !this.crossed &&
+            (!this.passed || f?.age < 0.11) &&
+            c === this.off[0];
+          run = !rush;
+          rate = rush
+            ? 0.2 + 0.85 * clamp((this.time - this.rushStart) / 0.52, 0, 1)
+            : 1.06;
         } else if (p.slot === 4) {
           tx = this.release ? a.x : clamp(c.x, -4, 4);
           tz = this.release ? a.z + 1 : this.spot + (this.drop ? 5 : 2);
@@ -857,7 +867,7 @@ export class Match {
               a.vz = Math.max(a.vz, -0.85);
             d.engaged = (d.engaged || 0) + dt;
             const hold = clamp(
-              1.35 + 0.18 * (a.block - d.hit) + (a.weight - d.weight) / 100,
+              1.52 + 0.18 * (a.block - d.hit) + (a.weight - d.weight) / 100,
               0.65,
               2.4,
             );

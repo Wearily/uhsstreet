@@ -276,8 +276,10 @@ test("an unprotected CPU quarterback reads pressure and throws hot", () => {
   g.action("2");
   g.action(" ");
   assert.ok(g.release && g.blitz);
-  for (let i = 0; i < 65 && !g.flight; i++) g.step(1 / 90);
-  assert.ok(g.flight);
+  g.deepRead = false;
+  Object.assign(g.def[4], { speed: 5, accel: 5 });
+  for (let i = 0; i < 65; i++) g.step(1 / 90);
+  assert.ok(g.flight?.age > 0.11, "the quick throw cleared the rush");
 });
 
 for (const key of ["r", "l"]) {
@@ -537,6 +539,10 @@ test("a free rusher can interrupt the CPU throw before the ball leaves the hand"
   g.setup();
   g.action("2");
   g.action(" ");
+  g.deepRead = true;
+  Object.assign(g.def[4], { speed: 5, accel: 5 });
+  while (!g.flight && g.phase === "live") g.step(1 / 90);
+  assert.ok(g.flight, "the QB began his throw");
   for (let i = 0; i < 100 && g.phase === "live"; i++) g.step(1 / 90);
   assert.equal(g.note, "Sack");
   assert.equal(g.flight, null);
@@ -612,4 +618,15 @@ test("lob prediction stays in reach through breaks and backyard cuts", () => {
       }
     }
   }
+});
+
+test("an immediate free rush leaves time to release a quick pass", () => {
+  const g = new Match(lineup, () => 0.1);
+  g.action("4");
+  g.action(" ");
+  assert.ok(g.blitz && g.release);
+  for (let i = 0; i < 55; i++) g.step(1 / 90);
+  g.action("1");
+  for (let i = 0; i < 12; i++) g.step(1 / 90);
+  assert.ok(g.flight?.age > 0.11);
 });
