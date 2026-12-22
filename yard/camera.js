@@ -131,9 +131,17 @@ export function trackPlay(camera, g, x, z, close, dt) {
   // A catch and immediate hit share one continuous shot. Start at the
   // live lens position, follow the pile and ease forward without orbiting.
   const contact = g.phase === "dead" && g.tackler && !reset;
-  if (contact) {
-    const cx = (x + g.tackler.x) * 0.5,
-      cz = (z + g.tackler.z) * 0.5;
+  if (contact || (pick && !reset)) {
+    // Keep half the framing weight on the carrier, even in a pile.
+    let cx = x,
+      cz = z;
+    if (contact) {
+      const defenders = g.tacklers.length ? g.tacklers : [g.tackler];
+      for (const d of defenders) {
+        cx += (d.x - x) / (2 * defenders.length);
+        cz += (d.z - z) / (2 * defenders.length);
+      }
+    }
     if (!rig.contact) {
       rig.contact = {
         boom: camera.position.clone().sub(new T.Vector3(cx, 0, cz)),
@@ -145,21 +153,28 @@ export function trackPlay(camera, g, x, z, close, dt) {
     cut.elapsed += dt;
     const push = smooth(cut.elapsed, 0.045, 1.12);
     const radius = Math.hypot(cut.boom.x, cut.boom.z) || 1;
-    const target = Math.min(radius, (close ? 6.4 : 13.2) * reach);
+    const target = Math.min(
+      radius,
+      (pick ? (close ? 4.8 : 8.5) : close ? 6.4 : 13.2) * reach,
+    );
     const zoom = T.MathUtils.lerp(1, target / radius, push);
     eye.set(
       cx + cut.boom.x * zoom,
-      T.MathUtils.lerp(cut.boom.y, close ? 2.8 : 5.7, push),
+      T.MathUtils.lerp(
+        cut.boom.y,
+        pick ? (close ? 2.15 : 3.8) : close ? 2.8 : 5.7,
+        push,
+      ),
       cz + cut.boom.z * zoom,
     );
-    const settle = smooth(cut.elapsed, 0, 0.56);
+    const settle = smooth(cut.elapsed, 0, pick ? 0.16 : 0.56);
     aim.set(
       cx + cut.focus.x * (1 - settle),
-      T.MathUtils.lerp(cut.focus.y, 0.68, settle),
+      T.MathUtils.lerp(cut.focus.y, pick ? 1.08 : 0.68, settle),
       cz + cut.focus.z * (1 - settle),
     );
     camera.position.lerp(eye, 1 - Math.exp(-dt * 10));
-    rig.aim.lerp(aim, 1 - Math.exp(-dt * 12));
+    rig.aim.lerp(aim, 1 - Math.exp(-dt * (pick ? 22 : 12)));
     camera.lookAt(rig.aim);
     camera.updateMatrixWorld();
     rig.phase = g.phase;
@@ -198,10 +213,10 @@ export function trackPlay(camera, g, x, z, close, dt) {
           -4 * dt,
           4 * dt,
         );
-      const radius = damp(Math.hypot(a, b), r, pick ? 4.5 : 7, dt);
+      const radius = damp(Math.hypot(a, b), r, 7, dt);
       eye.set(
         cx + radius * Math.cos(angle),
-        damp(camera.position.y, eye.y, pick ? 4.5 : 7, dt),
+        damp(camera.position.y, eye.y, 7, dt),
         cz + radius * Math.sin(angle),
       );
     }
@@ -214,7 +229,7 @@ export function trackPlay(camera, g, x, z, close, dt) {
     if (impact || score || pick) camera.position.copy(eye);
     else
       camera.position.lerp(eye, 1 - Math.exp(-dt * (f ? 10 : chase ? 6 : 7)));
-    rig.aim.lerp(aim, 1 - Math.exp(-dt * (pick ? 18 : f ? 14 : 10)));
+    rig.aim.lerp(aim, 1 - Math.exp(-dt * (f ? 14 : 10)));
   }
   rig.phase = g.phase;
   camera.lookAt(rig.aim);

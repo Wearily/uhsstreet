@@ -173,3 +173,38 @@ test("catch into contact keeps the same sightline without an instant zoom", () =
       }
     }
 });
+
+test("a pick carries the live pass sightline into the close-up in either direction", () => {
+  for (const team of [0, 1]) {
+    const g = new Match();
+    g.attack = team;
+    g.setup();
+    g.action(" ");
+    g.handoff = g.pitch = false;
+    g.pass(1);
+    const cam = shot(g, true);
+    const f = g.flight;
+    for (let i = 1; i <= 60; i++) {
+      f.age = (f.duration * i) / 60;
+      const b = ballAt(f);
+      trackPlay(cam, g, b.x, b.z, true, f.duration / 60);
+    }
+    const d = g.def[1],
+      b = ballAt(f);
+    d.x = b.x;
+    d.z = b.z;
+    g.flight = null;
+    g.carrier = d;
+    g.end("Picked off", d.z, true);
+    const start = cam.position.clone();
+    const direction = () =>
+      new Vector3(cam.position.x - d.x, 0, cam.position.z - d.z).normalize();
+    const axis = direction();
+    for (let i = 0; i < 90; i++) {
+      g.step(1 / 60);
+      trackPlay(cam, g, d.x, d.z, true, 1 / 60);
+      if (i === 0) assert.ok(cam.position.distanceTo(start) < 0.01);
+      assert.ok(axis.dot(direction()) > 0.99);
+    }
+  }
+});
