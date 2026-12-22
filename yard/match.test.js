@@ -174,7 +174,7 @@ test("house drives start at zero, sacks cannot score and yardage never resets do
   g.end("Tackled", 42);
   g.setup();
   g.end("Tackled", 58);
-  assert.deepEqual([g.attack, g.spot, g.down], [1, 2, 1]);
+  assert.deepEqual([g.attack, g.spot, g.down], [1, 0, 1]);
   g.setup();
   g.end("", 60);
   assert.deepEqual([g.attack, g.spot, g.down, ...g.score], [0, 0, 1, 0, 7]);
@@ -529,4 +529,50 @@ test("a missed dive needs recovery before another tackle", () => {
   d.vx = d.vz = 0;
   g.step(1 / 90);
   assert.equal(g.phase, "live");
+});
+
+test("a free rusher can interrupt the CPU throw before the ball leaves the hand", () => {
+  const g = new Match(lineup, () => 0.25);
+  g.attack = 1;
+  g.setup();
+  g.action("2");
+  g.action(" ");
+  for (let i = 0; i < 100 && g.phase === "live"; i++) g.step(1 / 90);
+  assert.equal(g.note, "Sack");
+  assert.equal(g.flight, null);
+  assert.equal(g.spot, 0);
+});
+test("a turnover on downs starts at zero while a pick retains its spot", () => {
+  const g = new Match();
+  g.down = 4;
+  g.spot = 22;
+  g.end("Incomplete");
+  assert.equal(g.spot, 0);
+  g.setup();
+  g.end("Picked off", 36, true);
+  assert.equal(g.spot, 24);
+});
+test("a lob leads a vertical runner farther and meets him downfield", () => {
+  for (const lob of [true, false]) {
+    const g = new Match(lineup, () => 0.5);
+    g.action("2");
+    g.action(" ");
+    for (const d of g.def) d.z = 52;
+    for (let i = 0; i < 90; i++) g.step(1 / 90);
+    const r = g.off[1],
+      bullet = g.trajectory(r, false);
+    g.action("1", lob);
+    const f = g.flight;
+    if (lob) assert.ok(f.tz > bullet.aim.z + 4);
+    while (g.flight) g.step(1 / 90);
+    assert.equal(g.carrier, r);
+    assert.ok(Math.abs(r.z - f.tz) < 0.6);
+  }
+});
+import { pace } from "./running.js";
+test("low speed ratings stay within 16 percent of five stars and six retains its bonus", () => {
+  const speed = (speed) => pace({ speed });
+  assert.ok(speed(1) >= speed(5) * 0.84 && speed(1) < speed(5));
+  assert.equal(speed(5), 7.1);
+  assert.ok(speed(6) > 7.6);
 });

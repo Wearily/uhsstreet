@@ -1,7 +1,9 @@
+// Yards per second before sprint and route modifiers. Preserve the sixth-star bonus.
+export const pace = (p) => 7.1 + (p.speed - 5) * (p.speed > 5 ? 0.57 : 0.28);
 // Compare the clearance along each path, including where defenders will be
 // when the runner gets there. Commit briefly so a tie won't cause zigzags.
 export function readLane(runner, defenders, edge, goal) {
-  const speed = (4.25 + runner.speed * 0.57) * (runner.energy > 0 ? 1.24 : 1);
+  const speed = pace(runner) * (runner.energy > 0 ? 1.24 : 1);
   const horizon = 0.47 + 0.057 * runner.awareness;
   let best = -Infinity,
     heading = 0;

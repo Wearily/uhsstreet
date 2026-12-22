@@ -60,6 +60,7 @@ test("a lob stays on screen all the way through a dropped pass", () => {
   const cam = shot(g, true, 4 / 3);
   g.action(" ");
   g.off[1].hands = 0;
+  for (const d of g.def) d.z = 58; // Isolate the drop from late coverage.
   for (let i = 0; i < 160; i++) g.step(1 / 90);
   g.action("1", true);
   for (let i = 0; i < 240; i++) {

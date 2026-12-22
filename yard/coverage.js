@@ -1,6 +1,6 @@
 const gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const limit = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-const pace = (p) => 4.25 + 0.57 * p.speed;
+import { pace } from "./running.js";
 
 // Zone defenders pass receivers across seams. The safety carries the deepest
 // threat, shading a frequent target only when that won't leave a deeper route.

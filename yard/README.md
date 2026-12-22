@@ -1,6 +1,6 @@
 # UHS Street • Paul Goode Field E
 
-An original five-on-five street football game for one keyboard player against the CPU. The first team to 21 wins. **Our ruleset** starts each team at its own zero after a touchdown. Each possession has four downs to score seven points, with no first downs or safeties. A sack behind zero is spotted at zero. Select Classic rules on the menu for ten-yard first downs, unrestricted scrambles and two-point safeties. Interceptions end the play at the catch spot. Each play has a 16-second limit.
+An original five-on-five street football game for one keyboard player against the CPU. The first team to 21 wins. **Our ruleset** starts each team at its own zero after a touchdown or a turnover on downs. Each possession has four downs to score seven points, with no first downs or safeties. A sack behind zero is spotted at zero. Select Classic rules on the menu for ten-yard first downs, unrestricted scrambles and two-point safeties. Interceptions end the play at the catch spot. Each play has a 16-second limit.
 
 The new field is a stylized interpretation of the west side field in San Francisco’s Presidio. It uses a 60 × 34 yard playing area and two five-yard end zones. These are gameplay dimensions. The bleachers, barriers, paint and branding are artistic choices.
 

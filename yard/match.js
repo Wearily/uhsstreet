@@ -1,6 +1,6 @@
 import { chooseConcept, readField, situation } from "./quarterback.js";
 import { tackle } from "./tackle.js";
-import { readLane, evade } from "./running.js";
+import { pace, readLane, evade } from "./running.js";
 import { assignment, readBall, contest } from "./coverage.js";
 import { BASE_STARS } from "./ratings.js";
 import players from "./players.json" with { type: "json" };
@@ -38,7 +38,7 @@ export function contact(c, d) {
 const routeRate = (p) => 0.75 + p.route * 0.045;
 function steer(p, tx, tz, rate, dt) {
   const speed =
-    ((4.25 + p.speed * 0.57) * rate * (p.boost ? 1.34 : 1)) /
+    (pace(p) * rate * (p.boost ? 1.34 : 1)) /
     Math.max(0.7, Math.hypot(tx - p.x, tz - p.z));
   const dx = (tx - p.x) * speed - p.vx,
     dz = (tz - p.z) * speed - p.vz;
@@ -166,6 +166,7 @@ export class Match {
     });
     this.pitch = this.handoff = this.release = this.blitz = false;
     this.drop = false;
+    this.pressureAt = null;
     this.blitzAt = Infinity;
     this.axis = 0;
     if (!this.house) this.off[0].z = Math.max(0.25, this.spot - 3);
@@ -361,18 +362,38 @@ export class Match {
     if (path.length === 1) return path[0];
     const stem = path[0],
       steps = p.slot === 3 ? 9 : stem[1] - this.spot;
-    return time < steps / (4.25 + p.speed * 0.57) / routeRate(p) + 0.09
-      ? stem
-      : path[1];
+    return time < steps / pace(p) / routeRate(p) + 0.09 ? stem : path[1];
   }
   // Integrate the same route and acceleration used on the field, including
   // the break. Solve flight time again as the target moves downfield.
-  lead(t, duration) {
+  // A lob lets the target accelerate through the break and run under
+  // the ball. Use the identical steering rule for prediction and play.
+  receivingRoute(p, time, lob) {
+    const [x, z] = this.route(p, time);
+    if (!lob) return [x, z, routeRate(p)];
+    const end = p.cut || this.path(p).at(-1);
+    if (
+      x === end[0] &&
+      z === end[1] &&
+      (distance(p, { x, z }) < 2.5 ||
+        ((x - p.x) * p.vx + (z - p.z) * p.vz < 0 && distance(p, { x, z }) < 6))
+    ) {
+      const speed = Math.hypot(p.vx, p.vz);
+      if (speed > 1)
+        return [
+          clamp(p.x + (4 * p.vx) / speed, -EDGE, EDGE),
+          clamp(p.z + (4 * p.vz) / speed, -4, LENGTH + END - 1),
+          routeRate(p) * 1.15,
+        ];
+    }
+    return [x, z, routeRate(p) * 1.15];
+  }
+  lead(t, duration, lob) {
     const r = { ...t };
-    for (let age = 0; age < duration; age += 1 / 45) {
-      const dt = Math.min(1 / 45, duration - age);
-      const [x, z] = this.route(r, this.time + age);
-      steer(r, x, z, routeRate(r), dt);
+    for (let age = 0; age < duration; age += 1 / 90) {
+      const dt = Math.min(1 / 90, duration - age);
+      const [x, z, rate] = this.receivingRoute(r, this.time + age, lob);
+      steer(r, x, z, rate, dt);
       r.x += r.vx * dt;
       r.z += r.vz * dt;
     }
@@ -386,9 +407,11 @@ export class Match {
       0.12 + (lob ? Math.hypot(0.82, range / (speed * 0.76)) : range / speed);
     let duration = travel(distance(p, t)),
       aim;
-    for (let j = 0; j < 3; j++) {
-      aim = this.lead(t, duration);
-      duration = travel(distance(p, aim));
+    for (let j = 0; j < 8; j++) {
+      aim = this.lead(t, duration, lob);
+      const next = travel(distance(p, aim));
+      if (Math.abs(next - duration) < 0.002) break;
+      duration = next;
     }
     return { aim, duration };
   }
@@ -478,6 +501,7 @@ export class Match {
       label = "First down";
     } else if (!turn && ++this.down > 4) {
       turn = true;
+      if (this.house) z = LENGTH;
       label = "Turnover on downs";
     }
     if (turn) {
@@ -523,17 +547,29 @@ export class Match {
       this.pass(3);
       f = this.flight;
     }
+    // A late rusher cannot trigger an immediate throw. Recognition starts
+    // when pressure reaches the pocket, even if the normal read is due.
+    const pressure =
+      this.attack &&
+      this.blitz &&
+      !f &&
+      this.def.some((d) => !d.stun && !d.recovery && distance(d, c) < 2.95);
+    if (!pressure) this.pressureAt = null;
+    else if (this.pressureAt === null) this.pressureAt = this.time;
     const hot =
-      this.attack && this.blitz && distance(nearest(this.def, c), c) < 2.65;
+      pressure &&
+      this.time - this.pressureAt >= 0.21 + 0.03 * (BASE_STARS - c.awareness);
     if (
       this.attack &&
       !this.handoff &&
       !f &&
-      (hot || this.time >= this.nextScan) &&
+      (!pressure || hot) &&
+      !c.move &&
+      this.time >= this.nextScan &&
       !this.crossed &&
       !this.passed &&
       this.time >
-        (hot ? 0.4 : this.readTime) +
+        (hot ? 0.38 : this.readTime) +
           (BASE_STARS - c.awareness) * (hot ? 0.06 : 0.12)
     ) {
       const target = readField(this, hot);
@@ -610,8 +646,7 @@ export class Match {
           run = sprint;
         }
       } else if (f && p === f.target) {
-        [tx, tz] = this.route(p, this.time);
-        rate = routeRate(p);
+        [tx, tz, rate] = this.receivingRoute(p, this.time, f.lob);
       } else if (p === c) {
         if (
           (this.handoff ||
@@ -619,6 +654,7 @@ export class Match {
             this.crossed ||
             (this.blitz &&
               this.time > 0.55 &&
+              (!pressure || hot) &&
               distance(nearest(this.def, c), c) < 3)) &&
           !f
         ) {
@@ -701,7 +737,7 @@ export class Match {
         }
       } else {
         let a = this.off[p.slot];
-        if (f) {
+        if (f && f.age >= 0.11) {
           if (readBall(p, f)) {
             tx = f.tx;
             tz = f.tz;
@@ -916,7 +952,8 @@ export class Match {
             : (timed ? "Clean catch • " : "Caught • ") + r.name,
         );
       }
-      return;
+      // Until the ball actually leaves the hand a hit can still be a sack.
+      if (!this.flight || f.age >= 0.11 || c !== this.off[0]) return;
     }
     if (c.z >= LENGTH || (!this.house && c.z <= 0)) {
       this.end("", c.z);
@@ -1007,6 +1044,7 @@ export class Match {
         this.message("Broken tackle");
         if (!this.attack) this.heat = Math.min(100, this.heat + 35);
       } else {
+        this.flight = null;
         this.tacklers = [d, ...helpers];
         const pile = [c, ...this.tacklers];
         const mass = pile.reduce((n, p) => n + p.weight, 0);
