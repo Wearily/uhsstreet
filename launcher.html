@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UHS Street</title>
+<!-- GitHub Pages cannot send COOP/COEP headers; this service worker adds them so the PSP core gets SharedArrayBuffer. -->
+<script src="coi-serviceworker.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; color: #eee; font: 16px/1.5 system-ui, sans-serif; }
+  #pick { max-width: 560px; margin: 12vh auto 0; padding: 24px; text-align: center; }
+  h1 { font-size: 40px; margin: 0 0 8px; color: #ffd23f; letter-spacing: 1px; }
+  label.btn { display: inline-block; margin-top: 18px; padding: 14px 26px; background: #ffd23f; color: #111;
+              font-weight: 700; border-radius: 8px; cursor: pointer; }
+  input[type=file] { display: none; }
+  #warn { color: #ff7b7b; margin-top: 16px; }
+  #wrap { width: 100vw; height: 100vh; display: none; }
+  #game { width: 100%; height: 100%; }
+  small { color: #999; }
+  select { font: inherit; font-size: 16px; padding: 8px; margin-left: 8px; border-radius: 6px; }
+</style>
+</head>
+<body>
+<div id="pick">
+  <h1>UHS STREET</h1>
+  <p>Load your NFL Street 3 (PSP) disc image to play.<br><small>The file stays on your computer. It is never uploaded.</small></p>
+  <label class="btn">Choose .iso / .cso file<input id="file" type="file" accept=".iso,.cso,.pbp,.chd"></label>
+  <p><label>Render resolution
+    <select id="res">
+      <option value="480x272">1× 480×272 (original PSP)</option>
+      <option value="960x544">2× 960×544</option>
+      <option value="1440x816">3× 1440×816</option>
+      <option value="1920x1088" selected>4× 1920×1088 (HD)</option>
+      <option value="2400x1360">5× 2400×1360</option>
+      <option value="2880x1632">6× 2880×1632</option>
+      <option value="3840x2176">8× 3840×2176 (4K, needs a strong GPU)</option>
+    </select></label></p>
+  <p><small>Or put it at <code>games/nfl-street-3.iso</code> and reload.</small></p>
+  <p id="warn"></p>
+  <p><a href="street3d/" style="color:#ffd23f;font-weight:700">Play UHS Street 3D, our own game (no ISO needed) →</a></p>
+</div>
+<div id="wrap"><div id="game"></div></div>
+<script>
+{
+  const warn = document.getElementById('warn');
+  if (typeof SharedArrayBuffer !== 'function') {
+    warn.textContent = 'Setting up the emulator… if this message stays, reload the page once. ' +
+      '(Needs desktop Chrome, Edge or Firefox, not a private window.)';
+  }
+
+  function start(game, name) {
+    document.getElementById('pick').style.display = 'none';
+    document.getElementById('wrap').style.display = 'block';
+    window.EJS_player = '#game';
+    window.EJS_core = 'psp';
+    window.EJS_gameUrl = game;
+    window.EJS_gameName = name || 'NFL Street 3';
+    window.EJS_pathtodata = 'emulator/data/';
+    window.EJS_threads = true;
+    window.EJS_startOnLoaded = true;
+    window.EJS_DEBUG_XX = true;            // load the unminified emulator sources shipped in emulator/data/src
+    window.EJS_disableAutoLang = true;
+    window.EJS_color = '#ffd23f';
+    // Upscale the PSP's 480x272 output. PPSSPP re-renders the 3D at this size, so it's genuinely sharper, not stretched.
+    const res = document.getElementById('res').value;
+    try { localStorage.setItem('uhs_res', res); } catch (e) {}
+    window.EJS_defaultOptions = { ppsspp_internal_resolution: res, ppsspp_texture_filtering: 'Auto' };
+    const s = document.createElement('script');
+    s.src = 'emulator/data/loader.js';
+    document.body.appendChild(s);
+  }
+
+  try { const r = localStorage.getItem('uhs_res'); if (r) document.getElementById('res').value = r; } catch (e) {}
+
+  document.getElementById('file').addEventListener('change', e => {
+    const f = e.target.files[0];
+    if (f) start(f, f.name.replace(/\.[^.]+$/, ''));
+  });
+
+  // Auto-start if the game file sits next to the page.
+  fetch('games/nfl-street-3.iso', { method: 'HEAD' })
+    .then(r => { if (r.ok && typeof SharedArrayBuffer === 'function') start('games/nfl-street-3.iso'); })
+    .catch(() => {});
+}
+</script>
+</body>
+</html>

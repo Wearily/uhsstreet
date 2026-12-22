@@ -6,7 +6,7 @@ The new field is a stylized interpretation of the west side field in San Francis
 
 ## Play
 
-Serve this folder with `python3 -m http.server 8090 --bind 127.0.0.1` and open [the game](http://127.0.0.1:8090/) in a desktop WebGL 2 browser. The bundled index.html contains the game, roster, fonts and graphics. It needs no external downloads. The repository's original front page and other games remain separate.
+Serve this folder with `python3 -m http.server 8090 --bind 127.0.0.1` and open [the game](http://127.0.0.1:8090/) in a desktop WebGL 2 browser. The bundled index.html contains the game, roster, fonts and graphics. It needs no external downloads. GitHub Pages also serves this bundle at the site root. The original launcher remains available at `launcher.html`.
 
 On the title screen, use Up and Down to choose a mode, Left and Right to preview players, and Enter to select. Choose **Lineups** to inspect a player. Use Jersey or Face to inspect both sides. Select a second slot to swap, including across teams or with the bench. Each team fields a QB, two WRs (keys 1 and 2), an RB (3) and a center (4). The RB runs routes on pass plays and takes designed runs. Positions from the sheet are advisory. Changes last until you reload.
 
