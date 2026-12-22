@@ -131,7 +131,7 @@ export function athlete(scene, a, id, away) {
       for (let k = 1; k < 4; k++)
         if (w.getComponent(i, k) > w.getComponent(i, j)) j = k;
       const bone = skeleton.bones[idx.getComponent(i, j)].name;
-      if (/^DEF-(head|neck|spine.*)$/.test(bone)) replaced.add(i);
+      if (/^DEF-(head|neck|spine.*|shoulder.*)$/.test(bone)) replaced.add(i);
       let tint = /head|neck|hand|thumb|f_|forearm/.test(bone)
         ? skin
         : /hips|thigh/.test(bone)

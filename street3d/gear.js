@@ -462,10 +462,14 @@ export function dressAthlete(THREE, ctx) {
   const TORSO = /spine|shoulder|neck|hips/, torsoSkin = { near: /spine|shoulder|neck|hips/ };
   const neckP = B('neck').p, headP = B('head').p;
   // collar ring
-  band({ A: V3(0, neckP.y - 0.012, neckP.z - 0.004), B: V3(0, neckP.y + 0.1, neckP.z - 0.004 + 0.02), t0: 0.03, t1: 0.3, rings: 1, sectors: 16, pad: 0.012, round: 0.25, set: /^neck$/, rmax: 0.13, color: col.accent, skin: { near: /spine003|shoulder|neck/ } });
+  if (!ctx.portrait) band({ A: V3(0, neckP.y - 0.012, neckP.z - 0.004), B: V3(0, neckP.y + 0.1, neckP.z - 0.004 + 0.02), t0: 0.03, t1: 0.3, rings: 1, sectors: 16, pad: 0.012, round: 0.25, set: /^neck$/, rmax: 0.13, color: col.accent, skin: { near: /spine003|shoulder|neck/ } });
   for (const sd of ['l', 'r']) {
     const s = SIDE[sd], ua = B('upperarm' + sd).p, fa = B('forearm' + sd).p, ha = B('hand' + sd).p;
     const armSet = /upperarm|forearm|shoulder/;
+    if (ctx.portrait) {
+      // Close the sleeve at its shoulder pivot under the fitted jersey.
+      geoPiece(place(new THREE.SphereGeometry(.083,20,12),ua.x,ua.y-.022,ua.z,0,0,0,1.04,1,1.06),col.team,{skin:'upperarm'+sd});
+    }
     if (ctx.streetKit) {
       band({A:ua,B:fa,t0:0.02,t1:0.84,rings:12,sectors:24,round:0.25,pad:k=>.005+.009*k+.007*Math.sin(k*Math.PI),set:armSet,rmax:.126,color:k=>k===.75?col.accent:col.team,skin:'upperarm'+sd});
     }

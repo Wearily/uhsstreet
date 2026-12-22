@@ -1,8 +1,9 @@
 import * as T from "three";
-const { sin, cos, PI, abs, max } = Math;
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+const { sin, cos, PI, max } = Math;
 // A continuous scalp beneath tapered locks. The fringe follows the part
 // while the nape and temples stay close to the underlying skull.
-export function haircut(p, { geoPiece, col, HEAD }, strand) {
+export function haircut(p) {
   const { cut, volume: v } = p;
   const curl =
     cut === "coils"
@@ -34,7 +35,7 @@ export function haircut(p, { geoPiece, col, HEAD }, strand) {
     fringe: 1.38,
     part: 1.04,
     curtains: 1.24,
-    crop: 1.06,
+    crop: 1.15,
     quiff: 1.01,
     sweep: 1,
     curls: 1.2,
@@ -52,7 +53,7 @@ export function haircut(p, { geoPiece, col, HEAD }, strand) {
       (frontLength - 1.57) * front ** 3 +
       0.62 * max(0, -f) -
       0.25 * gap +
-      0.04 * sin(a * 9) * front;
+      (0.035 * sin(a * 9) + 0.027 * sin(a * 31)) * front;
     const theta = t * rim;
     const wave = sin(a * 13 + theta * 7) * sin(17 * theta - 4 * a);
     const lift =
@@ -64,18 +65,18 @@ export function haircut(p, { geoPiece, col, HEAD }, strand) {
     return new T.Vector3(
       (0.083 + lift * 0.68) * sin(theta) * side * p.width +
         sweep * 0.019 * (1 - t),
-      1.71 + ((0.127 + lift) * cos(theta) + quiff) * p.length,
+      1.71 + ((0.12 + lift) * cos(theta) + quiff) * p.length,
       -0.002 + (0.108 + lift) * sin(theta) * f + 0.01 * front,
     );
   }
   const positions = [],
     faces = [],
-    rows = 15,
-    cols = 64;
+    rows = 20,
+    cols = 104;
   for (let j = 0; j <= rows; j++)
     for (let i = 0; i < cols; i++) {
       const a = (i * 2 * PI) / cols;
-      positions.push(...point(a, j / rows, j === rows ? -0.014 : 0).toArray());
+      positions.push(...point(a, j / rows, j === rows ? -0.01 : 0).toArray());
       const q = j * cols + i,
         next = j * cols + ((i + 1) % cols);
       if (j) faces.push(q - cols, q, next, next, next - cols, q - cols);
@@ -83,12 +84,11 @@ export function haircut(p, { geoPiece, col, HEAD }, strand) {
   const dome = new T.BufferGeometry();
   dome.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
   dome.setIndex(faces);
-  dome.computeVertexNormals();
-  geoPiece(dome, col.hair.clone().multiplyScalar(0.73), HEAD);
-  const count = cut === "crop" ? 48 : cut === "coils" ? 112 : 83;
+  const parts = [dome];
+  const count = cut === "crop" ? 145 : cut === "coils" ? 138 : 116;
   for (let i = 0; i < count; i++) {
     const a = i * 2.39996 + p.tile,
-      t = 0.55 + 0.46 * (((i * 37) % count) / count);
+      t = 0.64 + 0.39 * (((i * 37) % count) / count);
     const bend = part !== null ? Math.sign(sin(a) - part) * 0.43 : sweep;
     const curve = [];
     for (let k = 0; k <= 7; k++) {
@@ -103,7 +103,7 @@ export function haircut(p, { geoPiece, col, HEAD }, strand) {
       );
     }
     const path = new T.CatmullRomCurve3(curve);
-    const g = new T.TubeGeometry(path, 8, 0.008 * v ** 0.52, 5, false);
+    const g = new T.TubeGeometry(path, 8, 0.005 * v ** 0.8, 5, false);
     const pos = g.attributes.position;
     for (let k = 0; k <= 8; k++) {
       const center = path.getPointAt(k / 8);
@@ -114,14 +114,9 @@ export function haircut(p, { geoPiece, col, HEAD }, strand) {
         pos.setXYZ(n, ...pt.toArray());
       }
     }
-    g.computeVertexNormals();
-    geoPiece(
-      g,
-      (x, y, z) =>
-        strand(p, x, y, z)
-          .lerp(col.hair, 0.36)
-          .multiplyScalar(0.94 + 0.24 * sin(i * 13)),
-      HEAD,
-    );
+    g.deleteAttribute("normal");
+    g.deleteAttribute("uv");
+    parts.push(g);
   }
+  return mergeGeometries(parts);
 }

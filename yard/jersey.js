@@ -103,6 +103,7 @@ export function jersey(player, team) {
       [1.49, 0.18, 0.134],
       [1.528, 0.116, 0.112],
       [1.545, 0.075, 0.082],
+      [1.544, 0.039, 0.036],
     ];
     const chain = ["hips", "spine", "spine001", "spine002", "spine003"]
       .map((n) => bones[n])
@@ -124,7 +125,7 @@ export function jersey(player, team) {
         let fold =
           (0.002 + 0.005 * Math.max(0, 1.3 - y) * 3) * Math.sin(12 * t + y * 7);
         let v = (y - 0.888) / 0.657;
-        let neck = y >= 1.49 ? Math.max(0, Math.cos(t)) ** 16 * 0.068 : 0;
+        let neck = y >= 1.49 ? Math.max(0, Math.cos(t)) ** 16 * 0.023 : 0;
         const chest = Math.exp(-(((y - 1.355) / 0.082) ** 2));
         const belly = Math.exp(-(((y - 1.09) / 0.18) ** 2));
         const fit = player.fit;
@@ -142,8 +143,13 @@ export function jersey(player, team) {
               (0.014 + 0.011 * Math.sin(t * 3) ** 2),
         );
         uv.push(u, v);
-        si.push(a.i, b.i, 0, 0);
-        sw.push(1 - f, f, 0, 0);
+        if (j === rings.length - 1) {
+          si.push(bones.head.i, 0, 0, 0);
+          sw.push(1, 0, 0, 0);
+        } else {
+          si.push(a.i, b.i, 0, 0);
+          sw.push(1 - f, f, 0, 0);
+        }
         let q = j * (segments + 1) + i;
         if (j && i)
           indices.push(

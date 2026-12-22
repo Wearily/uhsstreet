@@ -576,3 +576,40 @@ test("low speed ratings stay within 16 percent of five stars and six retains its
   assert.equal(speed(5), 7.1);
   assert.ok(speed(6) > 7.6);
 });
+
+test("lob prediction stays in reach through breaks and backyard cuts", () => {
+  for (let play = 0; play < 9; play++) {
+    const g = new Match(lineup, () => 0.5);
+    g.page = Math.floor(play / 3);
+    g.action(String((play % 3) + 1));
+    g.action("4");
+    g.action(" ");
+    g.blitzAt = Infinity;
+    const step = () => {
+      for (const d of g.def) d.z = 56;
+      g.step(1 / 90);
+    };
+    for (let tick = 0; tick < 270; tick++) {
+      step();
+      if (![17, 89, 179, 269].includes(tick)) continue;
+      for (let slot = 1; slot <= 4; slot++) {
+        const copy = Object.assign(
+          Object.create(Match.prototype),
+          structuredClone({ ...g, random: null }),
+          { random: () => 0.5 },
+        );
+        copy.action(String(slot), true);
+        const f = copy.flight;
+        assert.ok(f?.lob);
+        while (copy.flight) {
+          for (const d of copy.def) d.z = 56;
+          copy.step(1 / 90);
+        }
+        assert.ok(
+          Math.hypot(f.tx - f.target.x, f.tz - f.target.z) < 1.5,
+          `play ${play}, slot ${slot}, tick ${tick}`,
+        );
+      }
+    }
+  }
+});
