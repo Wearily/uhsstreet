@@ -640,6 +640,7 @@ function draw(dt) {
           : g.off.includes(p)
             ? 0
             : Math.PI;
+      if (p.contactYaw != null) angle = p.contactYaw;
       if (g.phase === "ready") m.root.rotation.y = angle;
       else if (
         !(p.stun && g.phase === "dead") &&

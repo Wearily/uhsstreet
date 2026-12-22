@@ -182,6 +182,16 @@ export function motion(skeleton, root, height) {
       arm(1, 0.02 - 0.38 * u, 1.32 - 0.19 * u, 0.35 - 0.16 * u);
       return true;
     }
+    if (p.contactYaw != null && !p.stun && !p.move) {
+      const shove = 0.5 + 0.5 * Math.sin(t * 10 + p.id);
+      turn(spine, 0.21 + 0.11 * shove, 0.12 * (shove - 0.5));
+      turn(head, -0.16, 0);
+      bend("L", 0.22);
+      bend("R", 0.32);
+      for (const s of [-1, 1])
+        arm(s, 0.16 * s, 1.28 + s * 0.045, 0.43 + 0.1 * shove);
+      return true;
+    }
     if (p.pocket) {
       const scan = Math.sin(t * 2.7) * 0.42,
         rock = Math.sin(5 * t) * 0.028;

@@ -2,9 +2,35 @@ const gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const limit = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 import { pace } from "./running.js";
 
+const zones = [0, -10, 10, 0];
+// Match the three underneath defenders as a unit. Favor the side the
+// route is entering, with a little overlap to cover crossing patterns.
+export function zoneReads(g) {
+  const picks = [];
+  for (const r of g.targets()) {
+    const x = r.x + r.vx * 0.24;
+    for (const d of g.def.slice(1, 4)) {
+      if (d === g.user || d.recovery || d.stun) continue;
+      const offset = Math.abs(x - zones[d.slot]);
+      if (offset > 6.8) continue;
+      const cost =
+        offset + 0.34 * gap(r, d) - 0.11 * Math.min(14, r.z - g.spot);
+      picks.push({ r, d, cost });
+    }
+  }
+  const reads = new Map(),
+    claimed = new Set();
+  for (const { r, d } of picks.sort((a, b) => a.cost - b.cost)) {
+    if (reads.has(d) || claimed.has(r)) continue;
+    reads.set(d, r);
+    claimed.add(r);
+  }
+  return reads;
+}
+
 // Zone defenders pass receivers across seams. The safety carries the deepest
 // threat, shading a frequent target only when that won't leave a deeper route.
-export function assignment(g, d) {
+export function assignment(g, d, reads) {
   const zone = g.attack ? g.call === 2 : g.cover < 0.24;
   const targets = g.targets();
   if (d.slot === 0) {
@@ -27,10 +53,9 @@ export function assignment(g, d) {
       0.68 + d.man * 0.063,
     ];
   }
-  const mid = [0, -10, 10, 0][d.slot];
-  const inZone = targets.filter((a) => Math.abs(a.x - mid) < 6.8);
-  if (!inZone.length) return [mid, g.spot + 6, 0.8];
-  const r = inZone.reduce((a, b) => (gap(a, d) < gap(b, d) ? a : b));
+  const mid = zones[d.slot];
+  const r = (reads ?? zoneReads(g)).get(d);
+  if (!r) return [mid, g.spot + 6, 0.8];
   return [
     mid * 0.21 + r.x * 0.79 + 0.1 * r.vx,
     limit(r.z + 0.95, g.spot + 2, g.spot + 13),

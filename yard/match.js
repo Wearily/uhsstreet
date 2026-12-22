@@ -1,7 +1,8 @@
+import { assignBlocks } from "./blocking.js";
 import { chooseConcept, readField, situation } from "./quarterback.js";
 import { tackle } from "./tackle.js";
 import { pace, readLane, evade } from "./running.js";
-import { assignment, readBall, contest } from "./coverage.js";
+import { zoneReads, assignment, readBall, contest } from "./coverage.js";
 import { BASE_STARS } from "./ratings.js";
 import players from "./players.json" with { type: "json" };
 export { players };
@@ -158,6 +159,8 @@ export class Match {
         cut: null,
         readAt: 0,
         blocking: false,
+        mark: null,
+        contactYaw: null,
         engaged: 0,
       });
     });
@@ -490,6 +493,7 @@ export class Match {
       p.vx = 0;
       p.vz = 0;
       p.blocking = false;
+      p.contactYaw = null;
     }
     if (this.house) z = Math.max(0, z);
     if (z >= LENGTH || (!this.house && z <= 0)) {
@@ -593,6 +597,14 @@ export class Match {
           improvise(this, r);
       }
     }
+    const reads =
+      (this.attack ? this.call === 2 : this.cover < 0.24) && !this.crossed
+        ? zoneReads(this)
+        : null;
+    const jobs =
+      !f && (this.crossed || this.passed)
+        ? assignBlocks(this.off, this.def, c)
+        : null;
     for (let p of this.all) {
       const diving = p.team !== this.attack && p.move > 0;
       for (let key of [
@@ -611,6 +623,7 @@ export class Match {
         run = false,
         rate = 1;
       p.blocking = false;
+      p.contactYaw = null;
       p.playingBall = false;
       p.swatting = f?.timed === p && p.team !== this.attack;
       if (
@@ -700,7 +713,19 @@ export class Match {
           tx += 1;
         }
       } else if (p.team === this.attack) {
-        if (
+        if (jobs) {
+          const job = jobs.get(p);
+          p.mark = job?.d.slot ?? null;
+          if (job) {
+            tx = job.tx;
+            tz = job.tz;
+            p.blocking = distance(p, job.d) < 1.3;
+            run = !p.blocking;
+          } else {
+            tx = c.x + Math.sign(p.x - c.x) * 2.5;
+            tz = c.z + 4;
+          }
+        } else if (
           this.runType >= 0 &&
           !this.crossed &&
           !this.passed &&
@@ -718,22 +743,11 @@ export class Match {
           }
           run = true;
           p.blocking = distance(p, nearest(this.def, p)) < 1.3;
-        } else if (
-          (p.slot === 4 && !this.release) ||
-          (this.passed && !f) ||
-          this.crossed
-        ) {
-          const pocket = !this.crossed && !this.passed;
-          const d = pocket ? nearest(this.def, c) : nearest(this.def, p);
-          if (pocket) {
-            // Mirror the rush across the front of the pocket, never chase
-            // a dropping lineman upfield and leave the quarterback exposed.
-            tx = clamp(d.x, c.x - 3, c.x + 3);
-            tz = clamp(d.z - 0.86, c.z + 0.8, this.spot + 0.45);
-          } else {
-            tx = d.x;
-            tz = d.z - 0.76;
-          }
+        } else if (p.slot === 4 && !this.release) {
+          // Mirror the rush without chasing a dropping lineman.
+          const d = nearest(this.def, c);
+          tx = clamp(d.x, c.x - 3, c.x + 3);
+          tz = clamp(d.z - 0.86, c.z + 0.8, this.spot + 0.45);
           p.blocking = distance(p, d) < 1.25;
         } else {
           [tx, tz] = this.route(p, this.time);
@@ -751,7 +765,7 @@ export class Match {
             tx = a.x;
             tz = a.z + 0.8;
           } else {
-            [tx, tz, rate] = assignment(this, p);
+            [tx, tz, rate] = assignment(this, p, reads);
             if (f.age > 0.34 && p.slot === 0) tz = Math.max(tz, f.tz + 2);
           }
         } else if (
@@ -781,7 +795,7 @@ export class Match {
           tx = this.release ? a.x : clamp(c.x, -4, 4);
           tz = this.release ? a.z + 1 : this.spot + (this.drop ? 5 : 2);
         } else {
-          [tx, tz, rate] = assignment(this, p);
+          [tx, tz, rate] = assignment(this, p, reads);
         }
       }
       // A defender matching a flat route holds outside leverage until the
@@ -850,6 +864,10 @@ export class Match {
             len = Math.hypot(dx, dz) || 0.01;
           let nx = dx / len,
             nz = dz / len;
+          if (!d.move && a.contactYaw === null && d.contactYaw === null) {
+            a.contactYaw = Math.atan2(nx, nz);
+            d.contactYaw = Math.atan2(-nx, -nz);
+          }
           let impulse = Math.max(0, (a.vx - d.vx) * nx + (a.vz - d.vz) * nz);
           const protectedQB =
             a.slot === 4 &&
